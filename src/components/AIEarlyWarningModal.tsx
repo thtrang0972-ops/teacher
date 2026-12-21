@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import {hasNonZeroEntry} from '../utils/earlyWarningAnalyzer';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   X,
   AlertTriangle,
@@ -8,11 +9,8 @@ import {
   ShieldAlert,
   CheckCircle2,
   Users,
-  MessageSquare,
-  ArrowRight,
   RefreshCw,
   Info,
-  Calendar,
   Filter,
   Flame,
   Award,
@@ -24,9 +22,15 @@ import {
   ClassMetadata,
   MorningDutyRecord,
   AfternoonRecord,
+  StudentWeeklyRecord,
 } from '../types/discipline';
-import { EarlyWarningItem, EarlyWarningsResponse, WarningLevel } from '../types/ai';
-import { fetchEarlyWarnings } from '../services/aiService';
+import { EarlyWarningItem, EarlyWarningSource, WarningLevel } from '../types/ai';
+
+import {
+  buildAnonymizedEarlyWarningPayload,
+
+  analyzeEarlyWarningsLocally,
+} from '../utils/earlyWarningAnalyzer';
 
 interface AIEarlyWarningModalProps {
   isOpen: boolean;
@@ -38,7 +42,7 @@ interface AIEarlyWarningModalProps {
   metadata: ClassMetadata;
   morningDuties?: MorningDutyRecord[];
   afternoonSessions?: AfternoonRecord[];
-  weeklyRecords?: Record<number, Record<string, any>>;
+  weeklyRecords?: Record<number, Record<string, StudentWeeklyRecord>>;
   onOpenParentMessageForStudent?: (studentId: string) => void;
 }
 
@@ -48,7 +52,6 @@ export const AIEarlyWarningModal: React.FC<AIEarlyWarningModalProps> = ({
   students,
   weeks,
   currentWeekId,
-  calculatedScores,
   metadata,
   morningDuties = [],
   afternoonSessions = [],
@@ -58,82 +61,92 @@ export const AIEarlyWarningModal: React.FC<AIEarlyWarningModalProps> = ({
   const [warnings, setWarnings] = useState<EarlyWarningItem[]>([]);
   const [classInsight, setClassInsight] = useState<string>('');
   const [topPriorities, setTopPriorities] = useState<string[]>([]);
+  const [analysisSource, setAnalysisSource] = useState<EarlyWarningSource | null>(null);
+  const [analysisNotice, setAnalysisNotice] = useState<string | null>(null);
+  const [analyzedWeeks, setAnalyzedWeeks] = useState<string[]>([]);
+  const [analysisFailed, setAnalysisFailed] = useState(false);
+  const [hasAnalyzedOnce, setHasAnalyzedOnce] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filterLevel, setFilterLevel] = useState<'all' | WarningLevel>('all');
+  const lastAnalyzedWeekRef = useRef<number | null>(null);
 
-  // Chuẩn bị dữ liệu lịch sử các tuần để gửi lên AI phân tích xu hướng
-  const prepareHistoryPayload = () => {
-    // Thu thập dữ liệu các tuần gần đây (tối đa 4 tuần)
-    const recentWeeks = weeks.slice(Math.max(0, currentWeekId - 4), currentWeekId);
-
-    return recentWeeks.map((w) => {
-      // Tính điểm tóm tắt của tuần đó
-      const wDuties = morningDuties.filter((m) => m.weekId === w.id);
-      const wAfternoons = afternoonSessions.filter((a) => a.weekId === w.id);
-
-      const studentScoresSummary = students.map((s) => {
-        const cs = calculatedScores.find((c) => c.student.id === s.id);
-        return {
-          studentId: s.id,
-          studentName: s.name,
-          groupId: s.groupId,
-          finalScore: cs?.finalScore ?? 100,
-          totalPenalty: cs?.totalPenalty ?? 0,
-          totalBonus: cs?.totalBonus ?? 0,
-          classification: cs?.classification ?? 'Tốt',
-          violations: {
-            ktbKlbKsb: cs?.record?.ktbKlbKsb || 0,
-            diTre: cs?.record?.diTre || 0,
-            matTratTu: cs?.record?.matTratTu || 0,
-            nghiKP: cs?.record?.nghiKP || 0,
-            nghiCP: cs?.record?.nghiCP || 0,
-          },
-        };
-      });
-
-      return {
-        weekId: w.id,
-        weekName: w.name,
-        scores: studentScoresSummary,
-        morningDutiesCount: wDuties.length,
-        afternoonSessionsCount: wAfternoons.length,
-      };
-    });
-  };
-
-  const handleRunAnalysis = async () => {
+  const handleRunAnalysis = useCallback(async () => {
     setIsLoading(true);
     setError(null);
+    setAnalysisFailed(false);
+    setAnalysisNotice(null);
+
     try {
-      const historyPayload = prepareHistoryPayload();
-      const res: EarlyWarningsResponse = await fetchEarlyWarnings({
+      // Kiểm tra dữ liệu đầu vào thực tế từ Firebase/trạng thái hiện tại
+      if (!students || students.length === 0) {
+        throw new Error('Chưa có danh sách học sinh từ dữ liệu lớp để phân tích.');
+      }
+
+      if (!Object.values(weeklyRecords[currentWeekId] || {}).some(hasNonZeroEntry) && !morningDuties.some(m=>m.weekId===currentWeekId) && !afternoonSessions.some(a=>a.weekId===currentWeekId)) throw new Error("Tuần này chưa có lượt hoặc ghi chú để phân tích. Kiểm tra tiến độ nhập sổ hoặc chọn tuần khác.");
+      const anonymized = buildAnonymizedEarlyWarningPayload({
         students,
-        weeklyHistory: historyPayload,
+        weeks,
         currentWeekId,
-        metadata: {
-          className: metadata.className || '9A3',
-          schoolName: metadata.schoolName || 'Trường TH và THCS Phước Hưng',
-          homeroomTeacher: metadata.homeroomTeacher || 'Cô Nguyễn Thị Thuỳ Trang',
-        },
+        weeklyRecords,
+        morningDuties,
+        afternoonSessions,
       });
 
-      setWarnings(res.warnings || []);
-      setClassInsight(res.overallClassInsight || '');
-      setTopPriorities(res.topPriorities || []);
+      if (!anonymized.hasAnyRecordedData || anonymized.anonymousHistory.length === 0) {
+        throw new Error(
+          'Chưa có dữ liệu ghi nhận nề nếp thực tế cho tuần đang chọn hoặc các tuần trước đó.'
+        );
+      }
+
+      {
+        const fallbackNotice = 'Phân tích theo quy tắc trên thiết bị. Hãy kiểm tra lại sổ lớp trước khi liên hệ gia đình.';
+        const fallbackRes = analyzeEarlyWarningsLocally({
+          students,
+          weeks,
+          currentWeekId,
+          weeklyRecords,
+          morningDuties,
+          afternoonSessions,
+          className: metadata.className || '9A3',
+          notice: fallbackNotice,
+        });
+
+        setWarnings(fallbackRes.warnings);
+        setClassInsight(fallbackRes.overallClassInsight);
+        setTopPriorities(fallbackRes.topPriorities);
+        setAnalysisSource('fallback');
+        setAnalyzedWeeks(fallbackRes.analyzedWeeks || anonymized.analyzedWeeks);
+        setAnalysisNotice(fallbackRes.analysisNotice || fallbackNotice);
+        setAnalysisFailed(false);
+        setHasAnalyzedOnce(true);
+        lastAnalyzedWeekRef.current = currentWeekId;
+      }
     } catch (err: any) {
       console.error('Lỗi chạy phân tích cảnh báo sớm:', err);
-      setError(err.message || 'Không thể tải phân tích cảnh báo. Vui lòng thử lại.');
+      setWarnings([]);
+      setClassInsight('');
+      setTopPriorities([]);
+      setAnalysisSource(null);
+      setAnalysisNotice(null);
+      setAnalyzedWeeks([]);
+      setAnalysisFailed(true);
+      setHasAnalyzedOnce(true);
+      setError(
+        err?.message || 'Chưa phân tích được dữ liệu. Vui lòng kiểm tra dữ liệu tuần và thử lại.'
+      );
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [students, weeks, currentWeekId, weeklyRecords, morningDuties, afternoonSessions, metadata.className]);
 
   useEffect(() => {
-    if (isOpen && warnings.length === 0) {
+    if (!isOpen) return;
+    if (lastAnalyzedWeekRef.current !== currentWeekId || !hasAnalyzedOnce) {
+      setFilterLevel('all');
       handleRunAnalysis();
     }
-  }, [isOpen]);
+  }, [isOpen, currentWeekId, hasAnalyzedOnce, handleRunAnalysis]);
 
   if (!isOpen) return null;
 
@@ -159,7 +172,7 @@ export const AIEarlyWarningModal: React.FC<AIEarlyWarningModalProps> = ({
               <h2 className="text-base sm:text-lg font-bold flex items-center gap-2">
                 Hệ Thống Phân Tích Cảnh Báo Sớm
                 <span className="bg-red-600 text-white text-[9px] px-1.5 py-0.5 rounded font-black tracking-wider leading-none shadow-xs">
-                  AI
+                  Nội bộ
                 </span>
               </h2>
               <p className="text-xs text-slate-400">
@@ -238,12 +251,33 @@ export const AIEarlyWarningModal: React.FC<AIEarlyWarningModalProps> = ({
 
         {/* Nội dung danh sách cảnh báo */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {/* Khối Đánh giá khái quát chung của AI */}
-          {classInsight && (
+          {/* Ghi chú trung thực khi dùng bộ phân tích theo quy tắc JavaScript */}
+          {analysisNotice && analysisSource === 'fallback' && !isLoading && !analysisFailed && (
+            <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-800 flex items-start gap-2">
+              <Info className="w-4 h-4 shrink-0 text-blue-600 mt-0.5" />
+              <span>{analysisNotice}</span>
+            </div>
+          )}
+
+          {/* Khối Đánh giá khái quát chung */}
+          {classInsight && !analysisFailed && (
             <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/70 text-slate-800 space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-900 uppercase tracking-wider">
-                <Sparkles className="w-4 h-4 text-amber-600" />
-                <span>Nhận định tổng quan tình hình lớp tuần này (AI Insight):</span>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 text-xs font-bold text-amber-900 uppercase tracking-wider">
+                  <Sparkles className="w-4 h-4 text-amber-600" />
+                  <span>
+                    {analysisSource === 'gemini'
+                      ? 'Nhận định tổng quan tình hình lớp tuần này (AI Insight):'
+                      : 'Nhận định tổng quan từ dữ liệu thực tế (Phân tích dự phòng JS):'}
+                  </span>
+                </div>
+                {analyzedWeeks.length > 0 && (
+                  <span className="text-[11px] font-semibold text-amber-900 bg-white border border-amber-300 px-2 py-0.5 rounded-md">
+                    {analyzedWeeks.length > 1
+                      ? `${analyzedWeeks[0]} – ${analyzedWeeks[analyzedWeeks.length - 1]}`
+                      : analyzedWeeks[0]}
+                  </span>
+                )}
               </div>
               <p className="text-xs sm:text-sm text-slate-700 leading-relaxed font-medium">
                 {classInsight}
@@ -274,9 +308,28 @@ export const AIEarlyWarningModal: React.FC<AIEarlyWarningModalProps> = ({
           {isLoading ? (
             <div className="py-16 text-center space-y-3">
               <div className="w-12 h-12 rounded-full border-3 border-blue-600 border-t-transparent animate-spin mx-auto"></div>
-              <p className="text-sm font-bold text-slate-700">Gemini đang phân tích biểu đồ và lịch sử điểm số...</p>
+              <p className="text-sm font-bold text-slate-700">
+                Đang phân tích biểu đồ và lịch sử điểm số thực tế...
+              </p>
               <p className="text-xs text-slate-600 max-w-md mx-auto">
-                Hệ thống đang quét các lỗi lặp lại, dấu hiệu sa sút và so sánh hiệu suất rèn luyện giữa các tuần để đưa ra khuyến nghị sư phạm.
+                Hệ thống đang quét đi trễ, nghỉ không phép, lỗi lặp lại, điểm giảm qua nhiều tuần và học sinh tiến bộ.
+              </p>
+            </div>
+          ) : analysisFailed ? (
+            <div className="py-12 text-center space-y-2 border-2 border-dashed border-rose-200 rounded-xl bg-rose-50/50">
+              <AlertTriangle className="w-10 h-10 text-rose-500 mx-auto" />
+              <h4 className="text-sm font-bold text-rose-800">Chưa phân tích được dữ liệu</h4>
+              <p className="text-xs text-rose-700 max-w-md mx-auto">
+                {error ||
+                  'Không thể hoàn tất quá trình phân tích cảnh báo sớm lúc này. Vui lòng kiểm tra dữ liệu ghi nhận và nhấn "Phân tích lại".'}
+              </p>
+            </div>
+          ) : !hasAnalyzedOnce ? (
+            <div className="py-12 text-center space-y-2 border-2 border-dashed border-slate-200 rounded-xl bg-slate-50">
+              <Info className="w-10 h-10 text-slate-400 mx-auto" />
+              <h4 className="text-sm font-bold text-slate-800">Chưa phân tích được dữ liệu</h4>
+              <p className="text-xs text-slate-600">
+                Nhấn "Phân tích lại" để bắt đầu quét dữ liệu nề nếp thực tế qua các tuần.
               </p>
             </div>
           ) : filteredWarnings.length === 0 ? (
@@ -284,7 +337,7 @@ export const AIEarlyWarningModal: React.FC<AIEarlyWarningModalProps> = ({
               <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
               <h4 className="text-sm font-bold text-slate-800">Không có cảnh báo nào trong mục này</h4>
               <p className="text-xs text-slate-600">
-                Tất cả học sinh đều duy trì phong độ tốt hoặc không có trường hợp bất thường đáng báo động.
+                Trong phạm vi dữ liệu đã phân tích, không ghi nhận trường hợp nào thuộc bộ lọc đang chọn.
               </p>
             </div>
           ) : (
@@ -292,27 +345,39 @@ export const AIEarlyWarningModal: React.FC<AIEarlyWarningModalProps> = ({
               {filteredWarnings.map((item) => {
                 const isHigh = item.level === 'high';
                 const isMedium = item.level === 'medium';
-                const isPositive = item.level === 'positive';
+                const isGroup = item.level === 'group';
 
                 const borderClass = isHigh
                   ? 'border-rose-300 bg-rose-50/40'
                   : isMedium
                   ? 'border-amber-300 bg-amber-50/40'
+                  : isGroup
+                  ? 'border-indigo-300 bg-indigo-50/40'
                   : 'border-emerald-300 bg-emerald-50/40';
 
                 const badgeClass = isHigh
                   ? 'bg-rose-600 text-white'
                   : isMedium
                   ? 'bg-amber-500 text-white'
+                  : isGroup
+                  ? 'bg-indigo-600 text-white'
                   : 'bg-emerald-600 text-white';
 
                 const badgeText = isHigh
                   ? 'BÁO ĐỘNG ĐỎ'
                   : isMedium
                   ? 'CẦN LƯU Ý'
+                  : isGroup
+                  ? 'CẢNH BÁO NHÓM'
                   : 'TIẾN BỘ RÕ RỆT';
 
-                const Icon = isHigh ? Flame : isMedium ? AlertTriangle : Award;
+                const Icon = isHigh
+                  ? Flame
+                  : isMedium
+                  ? AlertTriangle
+                  : isGroup
+                  ? Users
+                  : Award;
 
                 return (
                   <div
@@ -333,7 +398,7 @@ export const AIEarlyWarningModal: React.FC<AIEarlyWarningModalProps> = ({
                         </span>
                         {item.trendData && (
                           <span className="px-2 py-0.5 text-xs font-bold rounded-md bg-white border border-slate-300 text-slate-800 flex items-center gap-1">
-                            {isHigh ? (
+                            {isHigh || isGroup ? (
                               <TrendingDown className="w-3 h-3 text-rose-600" />
                             ) : (
                               <TrendingUp className="w-3 h-3 text-emerald-600" />
@@ -370,7 +435,7 @@ export const AIEarlyWarningModal: React.FC<AIEarlyWarningModalProps> = ({
                           <Sparkles className="w-3.5 h-3.5 text-slate-950" />
                           <span>Soạn tin gửi PH</span>
                           <span className="bg-red-600 text-white text-[9px] px-1 py-0.2 rounded font-black tracking-wider leading-none shadow-xs">
-                            AI
+                            Nội bộ
                           </span>
                         </button>
                       )}

@@ -27,6 +27,7 @@ import { getRoleInfoList } from './RoleSwitcher';
 import { generateWeeklyComment } from '../services/aiService';
 
 interface RoleRemarksModalProps {
+  groupSummaries: any[];
   isOpen: boolean;
   onClose: () => void;
   currentRole: UserRoleType;
@@ -47,7 +48,7 @@ export const RoleRemarksModal: React.FC<RoleRemarksModalProps> = ({
   students,
   currentWeek,
   weeklyRemarks,
-  onUpdateRemarks,
+  groupSummaries, onUpdateRemarks,
 }) => {
   // Helper lấy tên nhóm trưởng thực tế từ cấu hình hoặc danh sách học sinh
   const getLeaderName = (groupId: number, fallback: string) => {
@@ -170,7 +171,7 @@ ${formData.officerRemarks.teacherAdvice.advice || 'GVCN đồng ý với kết q
         className: metadata.className,
         teacherName: metadata.homeroomTeacher,
         weekName: currentWeek.name,
-        weekData: formData,
+        weekData: formData, groupSummaries,
       });
       if (res.comment) {
         setFormData((prev) => ({
@@ -186,7 +187,7 @@ ${formData.officerRemarks.teacherAdvice.advice || 'GVCN đồng ý với kết q
       }
     } catch (err) {
       console.error(err);
-      alert('Không thể kết nối với Gemini AI lúc này. Vui lòng thử lại sau giây lát!');
+      alert('Không thể kết nối với Tra cứu nội bộ lúc này. Vui lòng thử lại sau giây lát!');
     } finally {
       setLoadingGemini(false);
     }
@@ -910,10 +911,10 @@ ${formData.officerRemarks.teacherAdvice.advice || 'GVCN đồng ý với kết q
                           onClick={handleGeminiGenerateAdvice}
                           disabled={loadingGemini}
                           className="flex items-center gap-1.5 px-3 py-1 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 active:from-purple-800 text-white rounded-lg text-xs font-black transition-all shadow-sm cursor-pointer disabled:opacity-50"
-                          title="Gọi Google AI Studio (Gemini) đọc dữ liệu tuần và tự động soạn lời phê"
+                          title="Soạn nhận xét theo thống kê tuần"
                         >
                           <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                          <span>{loadingGemini ? 'Gemini đang viết lời phê...' : '🤖 Nhờ Gemini AI Soạn Lời Phê'}</span>
+                          <span>{loadingGemini ? 'Đang viết lời phê...' : '🤖 Tự động soạn Lời Phê'}</span>
                         </button>
                         <button
                           type="button"

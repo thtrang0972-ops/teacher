@@ -265,7 +265,7 @@ export const AIParentMessageModal: React.FC<AIParentMessageModalProps> = ({
             Quyền Truy Cập Bị Giới Hạn
           </h3>
           <p className="text-xs text-slate-600 mb-5 leading-relaxed">
-            Tính năng <strong>Soạn Tin Nhắn Phụ Huynh Bằng AI</strong> chỉ dành riêng cho tài khoản <strong>Giáo viên Chủ nhiệm</strong> (Cô Nguyễn Thị Thuỳ Trang). Các tài khoản khác không có quyền truy cập để đảm bảo tính bảo mật.
+            Tính năng <strong>Soạn Tin Nhắn Phụ Huynh Theo Mẫu</strong> chỉ dành riêng cho tài khoản <strong>Giáo viên Chủ nhiệm</strong> (Cô Nguyễn Thị Thuỳ Trang). Các tài khoản khác không có quyền truy cập để đảm bảo tính bảo mật.
           </p>
           <button
             onClick={onClose}
@@ -293,7 +293,7 @@ export const AIParentMessageModal: React.FC<AIParentMessageModalProps> = ({
               <h2 className="text-base sm:text-lg font-bold flex items-center gap-2">
                 Tự Động Hóa Giao Tiếp Phụ Huynh
                 <span className="bg-red-600 text-white text-[9px] px-1.5 py-0.5 rounded font-black tracking-wider leading-none shadow-xs">
-                  AI
+                  Nội bộ
                 </span>
               </h2>
               <p className="text-xs text-slate-400">
@@ -461,9 +461,9 @@ export const AIParentMessageModal: React.FC<AIParentMessageModalProps> = ({
               className="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-slate-950 text-xs font-bold flex items-center gap-1.5 border border-amber-500/60 shadow-xs disabled:opacity-50 transition-all cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-              <span>{isLoading ? 'Đang tạo bản thảo...' : 'Soạn lại với AI'}</span>
+              <span>{isLoading ? 'Đang tạo bản thảo...' : 'Soạn lại theo mẫu'}</span>
               <span className="bg-red-600 text-white text-[9px] px-1 py-0.2 rounded font-black tracking-wider leading-none shadow-xs">
-                AI
+                Nội bộ
               </span>
             </button>
           </div>
@@ -549,7 +549,7 @@ export const AIParentMessageModal: React.FC<AIParentMessageModalProps> = ({
                     setIsApproved(true);
                   }}
                   rows={7}
-                  placeholder={isLoading ? 'AI đang tạo nội dung tin nhắn...' : 'Nội dung tin nhắn Zalo...'}
+                  placeholder={isLoading ? 'Đang tạo nội dung tin nhắn...' : 'Nội dung tin nhắn Zalo...'}
                   className="w-full bg-slate-50/50 border border-slate-300 focus:bg-white focus:border-blue-500 rounded-xl p-3.5 text-xs sm:text-sm text-slate-800 leading-relaxed font-sans focus:outline-hidden focus:ring-2 focus:ring-blue-400/20 shadow-inner"
                 />
               </div>
@@ -599,7 +599,7 @@ export const AIParentMessageModal: React.FC<AIParentMessageModalProps> = ({
                       setIsApproved(true);
                     }}
                     rows={8}
-                    placeholder={isLoading ? 'AI đang tạo nội dung thư...' : 'Nội dung thư điện tử...'}
+                    placeholder={isLoading ? 'Đang tạo nội dung thư...' : 'Nội dung thư điện tử...'}
                     className="w-full bg-slate-50/50 border border-slate-300 focus:bg-white focus:border-blue-500 rounded-xl p-3.5 text-xs sm:text-sm text-slate-800 leading-relaxed font-sans focus:outline-hidden focus:ring-2 focus:ring-blue-400/20 shadow-inner"
                   />
                 </div>
