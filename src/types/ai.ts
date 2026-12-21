@@ -41,10 +41,39 @@ export interface EarlyWarningItem {
   suggestedAction: 'contact_parent' | 'praise' | 'counsel' | 'assign_mentor';
 }
 
+export type EarlyWarningSource = 'gemini' | 'fallback';
+
+export interface AnonymousStudentWeekData {
+  studentCode: string; // Mã ẩn danh nội bộ (HS_01, HS_02...) - không chứa họ tên/ID thật
+  groupId: number;
+  finalScore: number;
+  totalPenalty: number;
+  totalBonus: number;
+  classification: ScoreClassification;
+  violations: Record<string, number>;
+  bonuses: {
+    diemTot: number;
+    phatBieu: number;
+  };
+  morningDutyCount: number;
+  afternoonDutyCount: number;
+}
+
+export interface AnonymousWeekHistory {
+  weekId: number;
+  weekName: string;
+  morningDutiesCount: number;
+  afternoonSessionsCount: number;
+  scores: AnonymousStudentWeekData[];
+}
+
 export interface EarlyWarningsResponse {
   warnings: EarlyWarningItem[];
   overallClassInsight: string;
   topPriorities: string[];
+  analysisSource?: EarlyWarningSource;
+  analysisNotice?: string;
+  analyzedWeeks?: string[];
 }
 
 export interface ChatMessage {

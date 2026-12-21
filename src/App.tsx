@@ -12,10 +12,6 @@ import { ImportStudentsModal } from './components/ImportStudentsModal';
 import { RoleSwitcher } from './components/RoleSwitcher';
 import { RoleRemarksModal } from './components/RoleRemarksModal';
 import { ClassSettingsModal } from './components/ClassSettingsModal';
-import { ManHinhDangNhap } from './components/ManHinhDangNhap';
-import { AuthModal } from './components/AuthModal';
-import { QuickLoginModal } from './components/QuickLoginModal';
-import { AccountManagerModal } from './components/AccountManagerModal';
 import { AdjustScoreModal } from './components/AdjustScoreModal';
 import { AIParentMessageModal } from './components/AIParentMessageModal';
 import { AIEarlyWarningModal } from './components/AIEarlyWarningModal';
@@ -43,73 +39,27 @@ import {
 import { calculateGroupSummaries } from './utils/scoring';
 import { syncRolesAndAccounts } from './utils/syncRoles';
 
-// ============================================================================
-// CẤU HÌNH ĐỒNG BỘ ĐÁM MÂY FIREBASE (PROJECT: trang-ec9ce)
-// ============================================================================
-const CANDIDATE_URLS = [
-  'https://trang-ec9ce-default-rtdb.asia-southeast1.firebasedatabase.app',
-  'https://trang-ec9ce-default-rtdb.firebaseio.com',
-];
-
-let activeFirebaseUrl = CANDIDATE_URLS[0];
-let isSyncingFromCloud = false;
-let lastSyncedTimestamp = 0;
-
-async function resolveFirebaseUrl(): Promise<string> {
-  for (const url of CANDIDATE_URLS) {
-    try {
-      const res = await fetch(`${url}/cn_nenep_data.json`, { method: 'GET' });
-      if (res.ok) {
-        activeFirebaseUrl = url;
-        return url;
-      }
-    } catch {
-      // Thử link tiếp theo
-    }
-  }
-  return activeFirebaseUrl;
-}
-
-async function syncToCloud(stateToSync: AppState, force: boolean = false) {
-  if ((isSyncingFromCloud && !force) || !stateToSync) return;
-  try {
-    const now = Date.now();
-    lastSyncedTimestamp = now;
-
-    // Không đẩy phiên đăng nhập cá nhân đè lên máy người khác
-    const { currentUserRole, currentAccountId, ...sharedData } = stateToSync;
-
-    const payload = {
-      appData: sharedData,
-      updatedAt: now,
-    };
-
-    await fetch(`${activeFirebaseUrl}/cn_nenep_data.json`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-  } catch (err) {
-    console.error('Lỗi lưu đám mây Firebase (trang-ec9ce):', err);
-  }
-}
-
-export default function App() {
-  // Load state an toàn: nếu loadAppState bị null thì dùng resetToInitialData, đồng thời tự động khớp chức vụ và học sinh
-  const [appState, setAppState] = useState<AppState>(() => {
-    const raw = loadAppState() || resetToInitialData();
-    const { syncedStudents, syncedMetadata, syncedAccounts } = syncRolesAndAccounts(
-      raw.students || [],
-      raw.metadata || ({} as ClassMetadata),
-      raw.accounts || []
-    );
-    return {
-      ...raw,
-      students: syncedStudents,
-      metadata: syncedMetadata,
-      accounts: syncedAccounts,
-    };
-  });
+import {TeacherBar,logout,saveClass} from './secure';
+export default function App({initial,version}:{initial:AppState,version:number}){
+ const [appState,setAppState]=useState(initial);
+ const [saved,setSaved]=useState(initial);
+ const stamp=useRef(version);
+ const [busy,setBusy]=useState(false);
+ const [syncFeedback,setSyncFeedback]=useState<string|null>(null);
+ const dirty=JSON.stringify(appState)!==JSON.stringify(saved);
+ useEffect(()=>{if(!dirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty]);
+ const handleForceSync=async()=>{
+ if(busy)return;
+ if(!dirty){window.location.reload();return}
+ if(!confirm('Lưu thay đổi của lớp vào Firebase?'))return;
+ setBusy(true);
+ try{stamp.current=await saveClass(appState,stamp.current);setSaved(appState);setSyncFeedback('Đã lưu');}
+ catch{alert('Chưa lưu. Kiểm tra mạng, quyền và dữ liệu đã thay đổi trên máy khác. Không đóng trang khi chưa sao lưu các chỉnh sửa.')}
+ finally{setBusy(false)}
+ };
+ const handleLogout=()=>{if(!busy&&(!dirty||confirm('Đăng xuất và bỏ thay đổi chưa lưu?')))void logout()};
+ const handleSelectRole=()=>alert('Đổi tài khoản bằng cách đăng xuất rồi đăng nhập Firebase.');
+ const handleResetData=()=>alert('Đã khóa chức năng xóa toàn bộ lớp trong bản này.');
   const [activeTab, setActiveTab] = useState<string>('competition');
 
   // Modals state
@@ -130,165 +80,6 @@ export default function App() {
   const [parentMessageStudentId, setParentMessageStudentId] = useState<string | null>(null);
   const [isEarlyWarningOpen, setIsEarlyWarningOpen] = useState(false);
   const [isChatAssistantOpen, setIsChatAssistantOpen] = useState(false);
-
-  const isFirstMount = useRef(true);
-  const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
-
-  // Lưu vào localStorage và tự động đẩy lên Firebase (chỉ khi dữ liệu thực sự đổi sau khi mount)
-  useEffect(() => {
-    if (isFirstMount.current) {
-      isFirstMount.current = false;
-      return;
-    }
-    if (!appState) return;
-    saveAppState(appState);
-    if (!isSyncingFromCloud) {
-      const timeout = setTimeout(() => {
-        syncToCloud(appState);
-      }, 400);
-      return () => clearTimeout(timeout);
-    }
-  }, [appState]);
-
-  // Kích hoạt đồng bộ 2 chiều từ Firebase
-  useEffect(() => {
-    const pullFromCloud = async () => {
-      try {
-        const res = await fetch(`${activeFirebaseUrl}/cn_nenep_data.json`);
-        if (!res.ok) return;
-        const cloudData = await res.json();
-
-        if (!cloudData || !cloudData.appData) {
-          return;
-        }
-
-        // Khắc phục lệch đồng hồ (clock skew) giữa điện thoại và máy tính:
-        // Cập nhật khi có updatedAt khác mốc thời gian đã áp dụng gần nhất
-        if (!lastSyncedTimestamp || cloudData.updatedAt !== lastSyncedTimestamp) {
-          lastSyncedTimestamp = cloudData.updatedAt || Date.now();
-          isSyncingFromCloud = true;
-
-          const remote = cloudData.appData;
-          setAppState((prev) => {
-            const safePrev = prev || resetToInitialData();
-
-            const hasLegacyMock = Array.isArray(remote.students) && remote.students.some(
-              (s: any) => (s.id === 'hs-1' && s.name === 'Nguyễn Văn An') || s.name === 'Trần Bảo Anh' || s.name === 'Trần Gia Hưng'
-            );
-            let incomingStudents = safePrev.students || [];
-            if (!hasLegacyMock && Array.isArray(remote.students) && remote.students.length > 0) {
-              incomingStudents = remote.students;
-            } else if (hasLegacyMock) {
-              incomingStudents = safePrev.students.some(s => s.name === 'Nguyễn Văn An') ? [] : safePrev.students;
-            }
-
-            const incomingAccounts = Array.isArray(remote.accounts) ? remote.accounts : safePrev.accounts || [];
-            const { syncedStudents, syncedMetadata, syncedAccounts } = syncRolesAndAccounts(
-              incomingStudents,
-              remote.metadata || safePrev.metadata,
-              incomingAccounts
-            );
-
-            // Gộp weeklyRecords an toàn: xử lý cả Firebase Array lẫn Object không bị mất tuần
-            const mergedWeeklyRecords: Record<number, Record<string, StudentWeeklyRecord>> = {
-              ...(safePrev.weeklyRecords || {}),
-            };
-
-            if (remote.weeklyRecords) {
-              const remoteEntries: [string | number, any][] = Array.isArray(remote.weeklyRecords)
-                ? (remote.weeklyRecords as any[])
-                    .map((r: any, i: number): [number, any] => [i, r])
-                    .filter((pair: [number, any]) => pair[1] != null)
-                : Object.entries(remote.weeklyRecords);
-
-              for (const [wId, recs] of remoteEntries) {
-                if (recs && typeof recs === 'object') {
-                  const numWId = Number(wId);
-                  mergedWeeklyRecords[numWId] = {
-                    ...(mergedWeeklyRecords[numWId] || {}),
-                    ...recs,
-                  };
-                }
-              }
-            }
-
-            // Chuẩn hóa và khôi phục toàn bộ dữ liệu ghi nhận của tất cả các tuần (Tuần 1 -> Tuần 6)
-            const fullyNormalizedRecords = normalizeWeeklyRecordsForStudents(
-              mergedWeeklyRecords,
-              syncedStudents
-            );
-
-            const mergedRemarks = remote.weeklyRemarks || safePrev.weeklyRemarks || {};
-            // Khởi tạo nhận xét Tuần 6 nếu chưa có
-            if (!mergedRemarks[6]) {
-              mergedRemarks[6] = {
-                groupRemarks: {
-                  1: { groupId: 1, leaderName: 'Trần Như Mỹ', pros: '', cons: '', remindStudent: '', exemplaryStudent: '', selfRating: 'Tốt', updatedAt: '' },
-                  2: { groupId: 2, leaderName: 'Hồ Thị Thảo Vy', pros: '', cons: '', remindStudent: '', exemplaryStudent: '', selfRating: 'Tốt', updatedAt: '' },
-                  3: { groupId: 3, leaderName: 'Hồ Thị Tuyết Minh', pros: '', cons: '', remindStudent: '', exemplaryStudent: '', selfRating: 'Tốt', updatedAt: '' },
-                  4: { groupId: 4, leaderName: 'Nguyễn Phi Thanh Long', pros: '', cons: '', remindStudent: '', exemplaryStudent: '', selfRating: 'Tốt', updatedAt: '' },
-                  5: { groupId: 5, leaderName: 'Nguyễn Thị Yến Nhi A', pros: '', cons: '', remindStudent: '', exemplaryStudent: '', selfRating: 'Tốt', updatedAt: '' },
-                  6: { groupId: 6, leaderName: 'Trương Lê Triều Vỹ', pros: '', cons: '', remindStudent: '', exemplaryStudent: '', selfRating: 'Tốt', updatedAt: '' },
-                },
-                officerRemarks: {
-                  academicRemark: { authorName: 'Nguyễn Thị Ngân Quỳnh', content: '', rating: 'Tốt', updatedAt: '' },
-                  disciplineRemark: { authorName: 'Trần Bích Tuyền', content: '', rating: 'Tốt', updatedAt: '' },
-                  laborRemark: { authorName: 'Nguyễn Hồng Ân', content: '', rating: 'Tốt', updatedAt: '' },
-                  monitorRemark: { authorName: 'Đinh Thị Ngọc Huệ', generalSummary: '', updatedAt: '' },
-                  teacherAdvice: { advice: '', isApproved: false, teacherName: 'Cô Nguyễn Thị Thuỳ Trang', updatedAt: '' },
-                },
-              };
-            }
-
-            if (syncedMetadata.groupSubmissions?.[6] && !syncedMetadata.groupSubmissions?.[5]) {
-              syncedMetadata.groupSubmissions[5] = syncedMetadata.groupSubmissions[6];
-            }
-
-            // Bảo toàn tuyệt đối tuần người dùng đang chọn trên giao diện
-            const targetWeekId = safePrev.currentWeekId ?? remote.currentWeekId ?? 5;
-
-            const merged: AppState = {
-              ...safePrev,
-              metadata: syncedMetadata,
-              students: syncedStudents,
-              weeks: Array.isArray(remote.weeks) ? remote.weeks : safePrev.weeks || [],
-              currentWeekId: targetWeekId,
-              accounts: syncedAccounts,
-              weeklyRecords: fullyNormalizedRecords,
-              morningDutyRecords: Array.isArray(remote.morningDutyRecords) ? remote.morningDutyRecords : (safePrev.morningDutyRecords || []),
-              afternoonRecords: Array.isArray(remote.afternoonRecords) ? remote.afternoonRecords : (safePrev.afternoonRecords || []),
-              weeklyRemarks: mergedRemarks,
-            };
-            saveAppState(merged);
-            if (hasLegacyMock) {
-              // Tự động làm sạch Firebase nếu đám mây còn tàn dư học sinh mẫu cũ
-              syncToCloud(merged, true);
-            }
-            return merged;
-          });
-
-          setTimeout(() => {
-            isSyncingFromCloud = false;
-          }, 400);
-        }
-      } catch (err) {
-        console.error('Lỗi tải dữ liệu từ Firebase (trang-ec9ce):', err);
-      }
-    };
-
-    resolveFirebaseUrl().then(() => {
-      pullFromCloud();
-    });
-
-    const timer = setInterval(() => {
-      if (!isSyncingFromCloud) {
-        pullFromCloud();
-      }
-    }, 2500);
-
-    return () => clearInterval(timer);
-  }, []);
-
   // Phân rã state an toàn (Tránh lỗi Cannot destructure property)
   const {
     metadata = {} as ClassMetadata,
@@ -322,7 +113,7 @@ export default function App() {
         return {
           id: `acc-${s.id}`,
           username: s.stt ? s.stt.toString() : s.id,
-          password: '123',
+          password: '',
           role: (s.isLeader ? `nhomTruong${s.groupId}` : 'hocSinh') as UserRoleType,
           displayName: s.name,
           title: s.role || (s.isLeader ? `Nhóm trưởng ${s.groupId}` : `Học sinh Nhóm ${s.groupId}`),
@@ -342,78 +133,6 @@ export default function App() {
     return undefined;
   }, [accounts, currentAccountId, currentUserRole, students]);
 
-  // Hàm ép đồng bộ dữ liệu tức thì (Force Refresh)
-  const handleForceSync = async () => {
-    setSyncFeedback('Đang đồng bộ...');
-    try {
-      const res = await fetch(`${activeFirebaseUrl}/cn_nenep_data.json`);
-      if (res.ok) {
-        const cloudData = await res.json();
-        if (cloudData?.appData) {
-          lastSyncedTimestamp = cloudData.updatedAt || Date.now();
-          const remote = cloudData.appData;
-          setAppState((prev) => {
-            const safePrev = prev || resetToInitialData();
-            const mergedWeeklyRecords: Record<number, Record<string, StudentWeeklyRecord>> = {
-              ...(safePrev.weeklyRecords || {}),
-            };
-            if (remote.weeklyRecords) {
-              const remoteEntries: [string | number, any][] = Array.isArray(remote.weeklyRecords)
-                ? (remote.weeklyRecords as any[])
-                    .map((r: any, i: number): [number, any] => [i, r])
-                    .filter((pair: [number, any]) => pair[1] != null)
-                : Object.entries(remote.weeklyRecords);
-              for (const [wId, recs] of remoteEntries) {
-                if (recs && typeof recs === 'object') {
-                  mergedWeeklyRecords[Number(wId)] = {
-                    ...(mergedWeeklyRecords[Number(wId)] || {}),
-                    ...recs,
-                  };
-                }
-              }
-            }
-            const currentStudents = remote.students || safePrev.students;
-            const fullyNormalizedRecords = normalizeWeeklyRecordsForStudents(
-              mergedWeeklyRecords,
-              currentStudents
-            );
-
-            const nextState: AppState = {
-              ...safePrev,
-              metadata: remote.metadata || safePrev.metadata,
-              students: currentStudents,
-              weeklyRecords: fullyNormalizedRecords,
-              morningDutyRecords: Array.isArray(remote.morningDutyRecords) ? remote.morningDutyRecords : safePrev.morningDutyRecords,
-              afternoonRecords: Array.isArray(remote.afternoonRecords) ? remote.afternoonRecords : safePrev.afternoonRecords,
-              weeklyRemarks: remote.weeklyRemarks || safePrev.weeklyRemarks,
-            };
-            saveAppState(nextState);
-            return nextState;
-          });
-          setSyncFeedback('Đã đồng bộ xong! ✓');
-          setTimeout(() => setSyncFeedback(null), 2500);
-          return;
-        }
-      }
-    } catch (e) {
-      console.error(e);
-    }
-    setSyncFeedback('Đã kết nối');
-    setTimeout(() => setSyncFeedback(null), 2000);
-  };
-
-  const handleLogout = () => {
-    setAppState((prev) => {
-      const next: AppState = {
-        ...(prev || resetToInitialData()),
-        currentUserRole: 'guest',
-        currentAccountId: '',
-      };
-      saveAppState(next);
-      return next;
-    });
-  };
-
   // Lấy dữ liệu tuần hiện tại an toàn
   const currentWeek: WeekInfo = weeks.find((w) => w.id === currentWeekId) ||
     weeks[0] || { id: 1, name: 'Tuần 1', startDate: '', endDate: '' };
@@ -432,81 +151,6 @@ export default function App() {
     return groups.flatMap((g) => g.students || []);
   }, [groups]);
 
-  const handleSelectRole = (newRole: UserRoleType) => {
-    const matched = accounts.find((a) => a.role === newRole);
-    setAppState((prev) => ({
-      ...(prev || resetToInitialData()),
-      currentUserRole: newRole,
-      currentAccountId: matched ? matched.id : (prev?.currentAccountId || ''),
-    }));
-  };
-
-  const handleLogin = (accountId: string, studentUser?: Student) => {
-    // 1. Nếu có thông tin học sinh cụ thể (studentUser hoặc tìm thấy trong danh sách học sinh)
-    const matchedStudent =
-      studentUser ||
-      students.find((s) => s.id === accountId || `acc-${s.id}` === accountId);
-
-    if (matchedStudent) {
-      const studentAccId = `acc-${matchedStudent.id}`;
-      const role: UserRoleType = matchedStudent.isLeader
-        ? (`nhomTruong${matchedStudent.groupId}` as UserRoleType)
-        : 'hocSinh';
-
-      const studentAccount: UserAccount = {
-        id: studentAccId,
-        username: matchedStudent.stt ? matchedStudent.stt.toString() : matchedStudent.id,
-        password: '123',
-        role,
-        displayName: matchedStudent.name,
-        title: matchedStudent.role || (matchedStudent.isLeader ? `Nhóm trưởng ${matchedStudent.groupId}` : `Học sinh Nhóm ${matchedStudent.groupId}`),
-        avatarIcon: matchedStudent.isLeader ? '🚩' : '👤',
-        assignedGroupIds: [matchedStudent.groupId],
-        description: `Học sinh ${matchedStudent.name} - Nhóm ${matchedStudent.groupId}`,
-      };
-
-      setAppState((prev) => {
-        const safePrev = prev || resetToInitialData();
-        const existingAccounts = safePrev.accounts || [];
-        const updatedAccounts = existingAccounts.some((a) => a.id === studentAccId)
-          ? existingAccounts.map((a) => (a.id === studentAccId ? studentAccount : a))
-          : [...existingAccounts, studentAccount];
-
-        const next: AppState = {
-          ...safePrev,
-          accounts: updatedAccounts,
-          currentAccountId: studentAccId,
-          currentUserRole: role,
-        };
-        saveAppState(next);
-        return next;
-      });
-      return;
-    }
-
-    // 2. Tài khoản cán sự hoặc GVCN
-    const matched = accounts.find((a) => a.id === accountId);
-    if (matched) {
-      setAppState((prev) => {
-        const next: AppState = {
-          ...(prev || resetToInitialData()),
-          currentAccountId: matched.id,
-          currentUserRole: matched.role,
-        };
-        saveAppState(next);
-        return next;
-      });
-      return;
-    }
-  };
-
-  const handleUpdateAccounts = (newAccounts: UserAccount[]) => {
-    setAppState((prev) => ({
-      ...(prev || resetToInitialData()),
-      accounts: newAccounts,
-    }));
-  };
-
   const handleSelectWeek = (weekId: number) => {
     setAppState((prev) => {
       const safePrev = prev || resetToInitialData();
@@ -518,8 +162,8 @@ export default function App() {
           [weekId]: safePrev.weeklyRecords[weekId] || {},
         },
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -553,8 +197,8 @@ export default function App() {
           [currentWeek]: weekRecs,
         },
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -652,8 +296,8 @@ export default function App() {
         morningDutyRecords: newMorning,
         afternoonRecords: newAfternoon,
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -707,8 +351,8 @@ export default function App() {
         },
         morningDutyRecords: [newRecord, ...(safePrev.morningDutyRecords || [])],
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -720,8 +364,8 @@ export default function App() {
         ...safePrev,
         morningDutyRecords: (safePrev.morningDutyRecords || []).filter((r) => r.id !== id),
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -777,8 +421,8 @@ export default function App() {
         },
         afternoonRecords: [newRecord, ...(safePrev.afternoonRecords || [])],
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -790,8 +434,8 @@ export default function App() {
         ...safePrev,
         afternoonRecords: (safePrev.afternoonRecords || []).filter((r) => r.id !== id),
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -810,8 +454,8 @@ export default function App() {
         students: syncedStudents,
         accounts: syncedAccounts,
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -830,8 +474,8 @@ export default function App() {
         metadata: syncedMetadata,
         accounts: syncedAccounts,
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -857,8 +501,8 @@ export default function App() {
         metadata: syncedMetadata,
         accounts: syncedAccounts,
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -878,8 +522,8 @@ export default function App() {
         metadata: syncedMetadata,
         accounts: syncedAccounts,
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -900,8 +544,8 @@ export default function App() {
         metadata: syncedMetadata,
         accounts: syncedAccounts,
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -923,27 +567,10 @@ export default function App() {
         morningDutyRecords: [],
         afternoonRecords: [],
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
-  };
-
-  const handleResetData = () => {
-    const initial = resetToInitialData();
-    const { syncedStudents, syncedMetadata, syncedAccounts } = syncRolesAndAccounts(
-      initial.students || [],
-      initial.metadata,
-      initial.accounts || []
-    );
-    const fullInitial: AppState = {
-      ...initial,
-      students: syncedStudents,
-      metadata: syncedMetadata,
-      accounts: syncedAccounts,
-    };
-    setAppState(fullInitial);
-    syncToCloud(fullInitial, true);
   };
 
   const handleApplyNewRoster = (newStudents: Student[]) => {
@@ -966,8 +593,8 @@ export default function App() {
         accounts: syncedAccounts,
         weeklyRecords: normalizedWeeklyRecords,
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -1030,8 +657,8 @@ export default function App() {
         ...safePrev,
         metadata: updatedMeta,
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -1107,8 +734,8 @@ export default function App() {
         metadata: newMetadata,
       };
 
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -1150,8 +777,8 @@ export default function App() {
         metadata: newMeta,
         weeklyRemarks: newRemarks,
       };
-      saveAppState(nextState);
-      syncToCloud(nextState, true);
+
+
       return nextState;
     });
   };
@@ -1179,23 +806,9 @@ export default function App() {
     setIsChatAssistantOpen((prev) => !prev);
   };
 
-  // VÁ LỖ HỔNG BẢO MẬT: Nếu chưa đăng nhập, CHẶN HOÀN TOÀN không cho xem Dashboard
-  const isAuthenticated = currentUserRole !== 'guest' && !!currentAccount;
-
-  if (!isAuthenticated) {
-    return (
-      <ManHinhDangNhap
-        metadata={metadata}
-        students={students}
-        accounts={accounts}
-        onLoginSuccess={handleLogin}
-      />
-    );
-  }
-
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-['Be_Vietnam_Pro',sans-serif]">
-      {/* Header bar */}
+      <TeacherBar data={appState} change={setAppState} dirty={dirty} busy={busy} save={handleForceSync} exit={handleLogout}/>
       <Header
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -1215,10 +828,10 @@ export default function App() {
         onOpenSettings={() => setIsClassSettingsOpen(true)}
         onOpenPrint={() => setIsPrintOpen(true)}
         onOpenCopyWeekData={() => setIsCopyWeekModalOpen(true)}
-        onOpenAuthModal={() => setIsAuthModalOpen(true)}
-        onOpenQuickLogin={() => setIsQuickLoginOpen(true)}
-        onOpenEarlyWarning={handleOpenEarlyWarning}
-        onToggleChatAssistant={handleToggleChatAssistant}
+        onOpenAuthModal={handleSelectRole}
+        onOpenQuickLogin={handleSelectRole}
+        onOpenEarlyWarning={currentAccount?.role === 'gvcn' ? handleOpenEarlyWarning : undefined}
+        onToggleChatAssistant={currentAccount?.role === 'gvcn' ? handleToggleChatAssistant : undefined}
         onLogout={handleLogout}
       />
 
@@ -1231,9 +844,9 @@ export default function App() {
         accounts={accounts}
         currentAccountId={currentAccountId}
         onOpenRoleRemarks={() => setIsRoleRemarksOpen(true)}
-        onOpenAuthModal={() => setIsAuthModalOpen(true)}
-        onOpenQuickLogin={() => setIsQuickLoginOpen(true)}
-        onOpenAccountManager={() => setIsAccountManagerOpen(true)}
+        onOpenAuthModal={handleSelectRole}
+        onOpenQuickLogin={handleSelectRole}
+        onOpenAccountManager={handleSelectRole}
         onLogout={handleLogout}
       />
 
@@ -1284,7 +897,7 @@ export default function App() {
                 ? handleOpenParentMessage
                 : undefined
             }
-            onSaveRecords={() => syncToCloud(appState, true)}
+            onSaveRecords={handleForceSync}
           />
         )}
 
@@ -1359,7 +972,7 @@ export default function App() {
         currentRole={currentUserRole}
         assignedGroupIds={currentAccount?.assignedGroupIds}
         onUpdateMetadata={handleUpdateMetadata}
-        onUpdateAccounts={handleUpdateAccounts}
+        onUpdateAccounts={handleSelectRole}
         onAddStudent={handleAddStudent}
         onUpdateStudent={handleUpdateStudent}
         onDeleteStudent={handleDeleteStudent}
@@ -1396,7 +1009,7 @@ export default function App() {
         onClearWeekViolations={handleClearWeekViolations}
       />
 
-      <RoleRemarksModal
+      <RoleRemarksModal groupSummaries={groups}
         isOpen={isRoleRemarksOpen}
         onClose={() => setIsRoleRemarksOpen(false)}
         currentRole={currentUserRole}
@@ -1413,50 +1026,6 @@ export default function App() {
         onClose={() => setIsClassSettingsOpen(false)}
         metadata={metadata}
         onUpdateMetadata={handleUpdateMetadata}
-      />
-
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-        accounts={accounts}
-        students={students}
-        currentAccountId={currentAccountId}
-        onLogin={handleLogin}
-        onLogout={handleLogout}
-        onOpenQuickLogin={() => {
-          setIsAuthModalOpen(false);
-          setIsQuickLoginOpen(true);
-        }}
-        onOpenAccountManager={() => setIsAccountManagerOpen(true)}
-      />
-
-      <QuickLoginModal
-        isOpen={isQuickLoginOpen}
-        onClose={() => setIsQuickLoginOpen(false)}
-        students={students}
-        accounts={accounts}
-        metadata={metadata}
-        currentAccountId={currentAccountId}
-        isLoggedIn={!!currentAccount}
-        onLogin={handleLogin}
-        onLogout={handleLogout}
-        onOpenFullAuthModal={() => {
-          setIsQuickLoginOpen(false);
-          setIsAuthModalOpen(true);
-        }}
-      />
-
-      <AccountManagerModal
-        isOpen={isAccountManagerOpen}
-        onClose={() => setIsAccountManagerOpen(false)}
-        metadata={metadata}
-        students={students}
-        accounts={accounts}
-        currentRole={currentUserRole}
-        onUpdateAccounts={handleUpdateAccounts}
-        onUpdateMetadata={handleUpdateMetadata}
-        onUpdateStudents={handleUpdateStudentsList}
-        onSelectAccount={handleLogin}
       />
 
       {/* 3 Tính Năng AI Cốt Lõi: Soạn Tin Nhắn PH, Cảnh Báo Sớm, Chatbot Tra Cứu */}
@@ -1477,7 +1046,7 @@ export default function App() {
         currentAccount={currentAccount}
       />
 
-      <AIEarlyWarningModal
+      {currentAccount?.role === 'gvcn' && <AIEarlyWarningModal
         isOpen={isEarlyWarningOpen}
         onClose={() => setIsEarlyWarningOpen(false)}
         students={students}
@@ -1496,9 +1065,9 @@ export default function App() {
               }
             : undefined
         }
-      />
+      />}
 
-      <AIChatAssistant
+      {currentAccount?.role === 'gvcn' && <AIChatAssistant
         metadata={metadata}
         currentWeek={currentWeek}
         students={students}
@@ -1508,7 +1077,7 @@ export default function App() {
         afternoonSessions={afternoonRecords}
         isOpen={isChatAssistantOpen}
         onToggle={handleToggleChatAssistant}
-      />
+      />}
     </div>
   );
 }

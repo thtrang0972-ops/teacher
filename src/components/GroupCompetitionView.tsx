@@ -122,7 +122,7 @@ export const GroupCompetitionView: React.FC<GroupCompetitionViewProps> = ({
     }
   }, [currentRole, assignedGroupIds]);
 
-  // Gemini AI Weekly Comment State
+  // Tra cứu nội bộ Weekly Comment State
   const [aiComment, setAiComment] = useState('');
   const [loadingAiComment, setLoadingAiComment] = useState(false);
   const [aiCopied, setAiCopied] = useState(false);
@@ -492,7 +492,7 @@ export const GroupCompetitionView: React.FC<GroupCompetitionViewProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[10px] font-black uppercase tracking-wider bg-amber-400 text-slate-950 px-2 py-0.5 rounded-full shadow-2xs">
-                  Gemini AI Studio
+                  Thống kê tuần
                 </span>
                 <span className="text-xs text-blue-200 font-semibold">
                   Tự động phân tích điểm & vi phạm 6 nhóm
@@ -513,12 +513,12 @@ export const GroupCompetitionView: React.FC<GroupCompetitionViewProps> = ({
             {loadingAiComment ? (
               <>
                 <div className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin"></div>
-                <span>Gemini đang phân tích số liệu...</span>
+                <span>Đang phân tích số liệu...</span>
               </>
             ) : (
               <>
                 <Bot className="w-4 h-4 text-slate-950" />
-                <span>🤖 Nhờ Gemini Viết Nhận Xét {currentWeekName}</span>
+                <span>🤖 Soạn Nhận Xét {currentWeekName}</span>
               </>
             )}
           </button>
@@ -528,7 +528,7 @@ export const GroupCompetitionView: React.FC<GroupCompetitionViewProps> = ({
         {aiComment ? (
           <div className="mt-4 space-y-3 animate-in fade-in duration-200">
             <div className="flex items-center justify-between text-xs text-blue-200 font-bold">
-              <span>Lời phê đề xuất từ Gemini AI (Giáo viên có thể chỉnh sửa trực tiếp):</span>
+              <span>Lời phê đề xuất từ Tra cứu nội bộ (Giáo viên có thể chỉnh sửa trực tiếp):</span>
               <span className="text-emerald-400 text-[11px] flex items-center gap-1 font-extrabold">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                 Đã tổng hợp từ dữ liệu 6 nhóm
@@ -574,7 +574,7 @@ export const GroupCompetitionView: React.FC<GroupCompetitionViewProps> = ({
           </div>
         ) : (
           <div className="mt-3.5 text-xs text-blue-200/90 leading-relaxed flex items-center gap-2">
-            <span>✨ Bấm nút <strong>"Nhờ Gemini Viết Nhận Xét {currentWeekName}"</strong> để AI đọc toàn bộ thứ hạng, điểm trung bình và các vi phạm của 6 nhóm, tự động soạn thảo đoạn nhận xét hoàn chỉnh dưới 2 giây.</span>
+            <span>✨ Bấm nút <strong>"Soạn Nhận Xét {currentWeekName}"</strong> để tổng hợp toàn bộ thứ hạng, điểm trung bình và các vi phạm của 6 nhóm, tự động soạn thảo đoạn nhận xét theo mẫu.</span>
           </div>
         )}
       </div>

@@ -606,12 +606,12 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={onOpenEarlyWarning}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-xl bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-slate-950 font-bold whitespace-nowrap transition-all border border-amber-500/60 shadow-xs cursor-pointer hover:scale-[1.02]"
-              title="AI phân tích biểu đồ điểm số để đưa ra cảnh báo sớm học sinh sa sút"
+              title="Phân tích biểu đồ điểm số để đưa ra cảnh báo sớm học sinh sa sút"
             >
               <ShieldAlert className="w-3.5 h-3.5 text-slate-950" />
               <span>Cảnh báo sớm</span>
               <span className="bg-red-600 text-white text-[9px] px-1 py-0.2 rounded font-black tracking-wider leading-none shadow-xs">
-                AI
+                Nội bộ
               </span>
             </button>
           )}
@@ -621,12 +621,12 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={onToggleChatAssistant}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-xl bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-slate-950 font-bold whitespace-nowrap transition-all border border-amber-500/60 shadow-xs cursor-pointer hover:scale-[1.02]"
-              title="Khung chat nhỏ tra cứu nhanh: Hôm nay ai trực nhật? Điểm TB lớp..."
+              title="Khung chat nhỏ tra cứu nhanh: Ai đi trễ? Điểm TB lớp..."
             >
               <Bot className="w-3.5 h-3.5 text-slate-950" />
               <span>Trợ lý hỏi nhanh</span>
               <span className="bg-red-600 text-white text-[9px] px-1 py-0.2 rounded font-black tracking-wider leading-none shadow-xs">
-                AI
+                Nội bộ
               </span>
             </button>
           )}

@@ -59,7 +59,7 @@ export const AIChatAssistant: React.FC<AIChatAssistantProps> = ({
     {
       id: 'welcome',
       role: 'assistant',
-      content: `Xin chào cô ${metadata.homeroomTeacher || 'Nguyễn Thị Thuỳ Trang'}! Em là **Trợ lý Gemini AI Lớp ${metadata.className || '9A3'}**.\n\nCô có thể hỏi nhanh em bất cứ điều gì về **quy chế thi đua THCS**, **phân công trực nhật hôm nay**, **học sinh vi phạm**, hoặc bấm nút **Micro 🎙️** để tra cứu bằng giọng nói cực kỳ nhanh chóng!`,
+      content: 'Tra cứu theo từ khóa trong tuần đã chọn. Hãy chọn một câu hỏi bên dưới hoặc nhập “đi trễ”, “nghỉ không phép”, “mất trật tự”, “điểm tốt” hoặc “nhận xét nhóm”.',
       timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
     },
   ]);
@@ -141,14 +141,7 @@ export const AIChatAssistant: React.FC<AIChatAssistantProps> = ({
     }
   };
 
-  const quickQuestions = [
-    { label: '🧹 Hôm nay ai trực nhật?', query: 'Hôm nay nhóm nào và những em nào trực nhật?' },
-    { label: '📜 Quy chế trừ điểm THCS?', query: 'Quy chế trừ điểm đi trễ, không đồng phục, mất trật tự cấp THCS như thế nào?' },
-    { label: '🏆 Nhóm nào đang dẫn đầu?', query: 'Nhóm nào đang đứng đầu bảng thi đua tuần này?' },
-    { label: '⚠️ Học sinh bị trừ điểm nhiều?', query: 'Tuần này có những bạn nào bị trừ điểm nhiều nhất?' },
-    { label: '🚪 Có ai vắng học không?', query: 'Tuần này có bạn nào vắng học chính khóa hoặc trái buổi không?' },
-    { label: '🌟 Top phát biểu & điểm tốt?', query: 'Những bạn nào tích cực phát biểu và đạt nhiều điểm 9, 10 nhất?' },
-  ];
+  const quickQuestions = ['Ai đi trễ?', 'Ai nghỉ không phép?', 'Ai vắng học?', 'Nhóm nào dẫn đầu?', 'Ai phát biểu?', 'Nhận xét nhóm'].map(query=>({label:query,query}));
 
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend || input).trim();
@@ -199,7 +192,7 @@ export const AIChatAssistant: React.FC<AIChatAssistantProps> = ({
       const errorMsg: ChatMessage = {
         id: `err-${Date.now()}`,
         role: 'assistant',
-        content: `⚠️ Có lỗi kết nối với Gemini AI: ${err.message || 'Không thể kết nối server'}. Cô vui lòng thử lại sau giây lát.`,
+        content: `⚠️ Có lỗi kết nối với Tra cứu nội bộ: ${err.message || 'Không thể kết nối server'}. Cô vui lòng thử lại sau giây lát.`,
         timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
       };
       setMessages((prev) => [...prev, errorMsg]);
@@ -215,7 +208,7 @@ export const AIChatAssistant: React.FC<AIChatAssistantProps> = ({
   };
 
   const handleClearHistory = () => {
-    if (window.confirm('Xóa toàn bộ lịch sử trò chuyện tra cứu với Gemini AI?')) {
+    if (window.confirm('Xóa toàn bộ lịch sử trò chuyện tra cứu với Tra cứu nội bộ?')) {
       setMessages([
         {
           id: 'welcome',
@@ -229,7 +222,7 @@ export const AIChatAssistant: React.FC<AIChatAssistantProps> = ({
 
   const formatContent = (content: string) => {
     return content.split('\n').map((line, idx) => {
-      let formattedLine = line.replace(
+      let formattedLine = line.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replace(
         /\*\*(.*?)\*\*/g,
         '<strong class="font-bold text-slate-900">$1</strong>'
       );
@@ -259,14 +252,14 @@ export const AIChatAssistant: React.FC<AIChatAssistantProps> = ({
         <button
           onClick={onToggle}
           type="button"
-          aria-label="Mở Trợ lý tra cứu nhanh Gemini AI"
+          aria-label="Mở Trợ lý tra cứu nhanh Tra cứu nội bộ"
           className="fixed bottom-5 right-5 z-40 group flex items-center gap-2.5 px-4 sm:px-5 py-3 bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 hover:from-amber-300 hover:to-orange-400 active:from-orange-600 text-slate-950 rounded-full shadow-2xl border-2 border-amber-300/80 hover:scale-105 active:scale-95 transition-all cursor-pointer font-['Be_Vietnam_Pro',sans-serif]"
         >
           <div className="relative">
             <Bot className="w-5 h-5 text-slate-950 fill-slate-950" />
             <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-emerald-500 rounded-full border-2 border-amber-400 animate-ping"></span>
           </div>
-          <span className="text-xs sm:text-sm font-black tracking-wide">Trợ Lý Gemini AI</span>
+          <span className="text-xs sm:text-sm font-black tracking-wide">Tra cứu tuần</span>
           <span className="bg-red-600 text-white text-[9px] px-1.5 py-0.5 rounded-full font-black tracking-wider leading-none shadow-xs">
             PRO
           </span>
@@ -303,7 +296,7 @@ export const AIChatAssistant: React.FC<AIChatAssistantProps> = ({
                   <h3 className="text-sm sm:text-base font-black flex items-center gap-2 text-white leading-tight">
                     Trợ Lý Tra Cứu Quy Chế & Nề Nếp
                     <span className="bg-red-600 text-white text-[9px] px-1.5 py-0.5 rounded-md font-black tracking-wider leading-none shadow-xs">
-                      Gemini AI
+                      Tra cứu nội bộ
                     </span>
                     <span className="w-2 h-2 rounded-full bg-emerald-400 ml-0.5 animate-pulse"></span>
                   </h3>
@@ -430,7 +423,7 @@ export const AIChatAssistant: React.FC<AIChatAssistantProps> = ({
                     <div className="w-2 h-2 rounded-full bg-orange-500 animate-bounce" style={{ animationDelay: '150ms' }}></div>
                     <div className="w-2 h-2 rounded-full bg-amber-500 animate-bounce" style={{ animationDelay: '300ms' }}></div>
                     <span className="text-xs text-slate-600 font-bold ml-1">
-                      Gemini đang tra cứu quy chế & dữ liệu lớp học...
+                      Đang tra cứu dữ liệu tuần...
                     </span>
                   </div>
                 </div>
@@ -469,7 +462,7 @@ export const AIChatAssistant: React.FC<AIChatAssistantProps> = ({
                   placeholder={
                     isListening
                       ? '🎙️ Đang lắng nghe giọng nói tiếng Việt...'
-                      : 'Hỏi Gemini: Điểm trừ đi trễ? Ai trực nhật? Tìm em An...'
+                      : 'Ví dụ: Ai nghỉ có phép?'
                   }
                   disabled={isLoading}
                   className={`flex-1 bg-slate-50 border border-slate-300 focus:bg-white focus:border-amber-500 rounded-2xl px-4 py-3 text-xs sm:text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-400/30 shadow-inner ${
