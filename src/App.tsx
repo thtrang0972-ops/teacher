@@ -40,8 +40,24 @@ import { calculateGroupSummaries } from './utils/scoring';
 import { syncRolesAndAccounts } from './utils/syncRoles';
 
 import {TeacherBar,logout,saveClass} from './secure';
+// Lịch THCS An Giang 2026–2027. Chỉ bổ sung tuần còn thiếu khi mở sổ.
+const dayISO=(offset:number)=>new Date(Date.UTC(2027,0,11+offset)).toISOString().slice(0,10);
+const vnDate=(iso:string)=>iso.split('-').reverse().join('/');
+function term2(gap=3):WeekInfo[]{
+ return Array.from({length:17},(_,i)=>{
+ const d=7*(i+(i>=gap?2:0));
+ return {id:i+19,name:'Tuần '+(i+19),startDate:dayISO(d),endDate:dayISO(d+6),semester:2 as const,schoolYear:'2026 - 2027'};
+ });
+}
+function withTerm2(data:AppState):AppState{
+ const old=data.weeks.filter(Boolean);
+ if(!old.some(w=>w.id===18)||!/(2026\s*[-–/]\s*2027)/.test(data.metadata.academicYear||old[0]?.schoolYear||''))return data;
+ const dates=term2();
+ const weeks=old.concat(dates.filter(w=>!old.some(x=>x.id===w.id))).sort((a,b)=>a.id-b.id);
+ return {...data,weeks,metadata:{...data.metadata,semester:weeks.find(w=>w.id===data.currentWeekId)?.semester||data.metadata.semester}};
+}
 export default function App({initial,version}:{initial:AppState,version:number}){
- const [appState,setAppState]=useState(initial);
+ const [appState,setAppState]=useState(()=>withTerm2(initial));
  const [saved,setSaved]=useState(initial);
  const stamp=useRef(version);
  const [busy,setBusy]=useState(false);
@@ -51,6 +67,8 @@ export default function App({initial,version}:{initial:AppState,version:number})
  const handleForceSync=async()=>{
  if(busy)return;
  if(!dirty){window.location.reload();return}
+ const ordered=appState.weeks.filter(Boolean).slice().sort((a,b)=>a.id-b.id);
+ if(ordered.some((w,i)=>w.id>=19&&w.id<=35&&(!w.startDate||!w.endDate||w.startDate>w.endDate||(i>0&&ordered[i-1].endDate>=w.startDate)))){alert('Kiểm tra lại ngày bắt đầu, kết thúc và các tuần bị trùng trong HKII.');return}
  if(!confirm('Lưu thay đổi của lớp vào Firebase?'))return;
  setBusy(true);
  try{stamp.current=await saveClass(appState,stamp.current);setSaved(appState);setSyncFeedback('Đã lưu');}
@@ -157,6 +175,7 @@ export default function App({initial,version}:{initial:AppState,version:number})
       const nextState: AppState = {
         ...safePrev,
         currentWeekId: weekId,
+        metadata:{...safePrev.metadata,semester:safePrev.weeks.find(w=>w.id===weekId)?.semester||1},
         weeklyRecords: {
           ...safePrev.weeklyRecords,
           [weekId]: safePrev.weeklyRecords[weekId] || {},
@@ -451,6 +470,7 @@ export default function App({initial,version}:{initial:AppState,version:number})
       const nextState: AppState = {
         ...safePrev,
         metadata: syncedMetadata,
+        currentWeekId: newMeta.semester===safePrev.metadata.semester ? safePrev.currentWeekId : (safePrev.weeks.find(w=>w.semester===newMeta.semester)?.id||safePrev.currentWeekId),
         students: syncedStudents,
         accounts: syncedAccounts,
       };
@@ -731,7 +751,7 @@ export default function App({initial,version}:{initial:AppState,version:number})
         currentWeekId: nextWeekId,
         weeklyRecords: newWeeklyRecords,
         weeklyRemarks: newRemarks,
-        metadata: newMetadata,
+        metadata: {...newMetadata,semester:safePrev.weeks.find(w=>w.id===nextWeekId)?.semester||1},
       };
 
 
@@ -809,7 +829,32 @@ export default function App({initial,version}:{initial:AppState,version:number})
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-['Be_Vietnam_Pro',sans-serif]">
       <TeacherBar data={appState} change={setAppState} dirty={dirty} busy={busy} save={handleForceSync} exit={handleLogout}/>
+      {weeks.some(w=>w.id===35&&w.semester===2)&&<div className="print:hidden bg-blue-50 text-blue-950 border-b border-blue-200 px-4 py-2 flex gap-3 items-center flex-wrap text-sm">
+        <label className="font-semibold">Học kỳ <select aria-label="Chuyển học kỳ" className="bg-white border border-blue-200 rounded-lg px-2 py-1" value={currentWeek.semester||1} onChange={e=>handleSelectWeek(+e.target.value===2?19:1)}>
+          <option value={1}>I · Tuần 1–18</option><option value={2}>II · Tuần 19–35</option>
+        </select></label>
+        <span>{currentWeek.name} · {vnDate(currentWeek.startDate)} – {vnDate(currentWeek.endDate)}</span>
+        <details className="ml-auto">
+          <summary className="cursor-pointer font-semibold text-blue-800">Lịch HKII và nghỉ Tết</summary>
+          <div className="p-3 my-2 bg-white rounded-lg max-w-md">
+            <p>17 tuần thực học từ 11/01 đến 23/05/2027. Mặc định dự kiến nghỉ 01–14/02. Chọn lại nếu trường đổi lịch.</p>
+            <select aria-label="Hai tuần nghỉ Tết" className="border rounded p-2 my-2 w-full" value="" onChange={e=>{
+              if(!e.target.value)return;
+              const gap=Number(e.target.value);
+              if(!confirm('Xếp lại ngày tuần 19–35, nghỉ từ '+vnDate(dayISO(gap*7))+' đến '+vnDate(dayISO(gap*7+13))+'? Dữ liệu giữ nguyên theo số tuần. Kiểm tra các ghi nhận có ngày cụ thể.'))return;
+              const plan=term2(gap);
+              setAppState(prev=>({...prev,weeks:prev.weeks.map(w=>{const d=plan.find(x=>x.id===w.id);return d?{...w,startDate:d.startDate,endDate:d.endDate}:w})}));
+            }}>
+              <option value="">Đổi khoảng nghỉ Tết…</option>
+              {[2,3,4].map(gap=><option key={gap} value={gap}>{vnDate(dayISO(gap*7))} – {vnDate(dayISO(gap*7+13))}</option>)}
+            </select>
+            <div className="max-h-56 overflow-y-auto">{weeks.filter(w=>w.semester===2).map(w=><button key={w.id} type="button" className="flex justify-between w-full border-b py-1 hover:bg-blue-50" onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');handleSelectWeek(w.id)}}><strong>{w.name}</strong><span>{vnDate(w.startDate)} – {vnDate(w.endDate)}</span></button>)}</div>
+            <p className="mt-2">Chọn tuần để sửa ngày riêng ở thanh dưới. Nhấn Lưu Firebase sau khi kiểm tra.</p>
+          </div>
+        </details>
+      </div>}
       <Header
+        onUpdateWeekDates={(id,startDate,endDate)=>setAppState(prev=>({...prev,weeks:prev.weeks.map(w=>w.id===id?{...w,startDate,endDate}:w)}))}
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         metadata={metadata}
