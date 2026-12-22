@@ -39,7 +39,7 @@ import {
 import { calculateGroupSummaries } from './utils/scoring';
 import { syncRolesAndAccounts } from './utils/syncRoles';
 
-import {TeacherBar,logout,saveClass} from './secure';
+import {useDirect,TeacherBar,logout,saveClass} from './secure';
 // Lịch THCS An Giang 2026–2027. Chỉ bổ sung tuần còn thiếu khi mở sổ.
 const dayISO=(offset:number)=>new Date(Date.UTC(2027,0,11+offset)).toISOString().slice(0,10);
 const vnDate=(iso:string)=>iso.split('-').reverse().join('/');
@@ -62,6 +62,7 @@ export default function App({initial,version}:{initial:AppState,version:number})
  const stamp=useRef(version);
  const [busy,setBusy]=useState(false);
  const [syncFeedback,setSyncFeedback]=useState<string|null>(null);
+ const issue=useDirect(appState,saved,setAppState,setSaved,busy,stamp.current);
  const dirty=JSON.stringify(appState)!==JSON.stringify(saved);
  useEffect(()=>{if(!dirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty]);
  const handleForceSync=async()=>{
@@ -71,7 +72,7 @@ export default function App({initial,version}:{initial:AppState,version:number})
  if(ordered.some((w,i)=>w.id>=19&&w.id<=35&&(!w.startDate||!w.endDate||w.startDate>w.endDate||(i>0&&ordered[i-1].endDate>=w.startDate)))){alert('Kiểm tra lại ngày bắt đầu, kết thúc và các tuần bị trùng trong HKII.');return}
  if(!confirm('Lưu thay đổi của lớp vào Firebase?'))return;
  setBusy(true);
- try{stamp.current=await saveClass(appState,stamp.current);setSaved(appState);setSyncFeedback('Đã lưu');}
+ try{stamp.current=await saveClass(appState,stamp.current,saved);setSaved(appState);setSyncFeedback('Đã lưu');}
  catch{alert('Chưa lưu. Kiểm tra mạng, quyền và dữ liệu đã thay đổi trên máy khác. Không đóng trang khi chưa sao lưu các chỉnh sửa.')}
  finally{setBusy(false)}
  };
@@ -828,7 +829,7 @@ export default function App({initial,version}:{initial:AppState,version:number})
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-['Be_Vietnam_Pro',sans-serif]">
-      <TeacherBar data={appState} change={setAppState} dirty={dirty} busy={busy} save={handleForceSync} exit={handleLogout}/>
+      {issue&&<p className="bg-red-100 text-red-900 p-3">{issue}</p>}<TeacherBar data={appState} change={setAppState} dirty={dirty} busy={busy} save={handleForceSync} exit={handleLogout}/>
       {weeks.some(w=>w.id===35&&w.semester===2)&&<div className="print:hidden bg-blue-50 text-blue-950 border-b border-blue-200 px-4 py-2 flex gap-3 items-center flex-wrap text-sm">
         <label className="font-semibold">Học kỳ <select aria-label="Chuyển học kỳ" className="bg-white border border-blue-200 rounded-lg px-2 py-1" value={currentWeek.semester||1} onChange={e=>handleSelectWeek(+e.target.value===2?19:1)}>
           <option value={1}>I · Tuần 1–18</option><option value={2}>II · Tuần 19–35</option>
