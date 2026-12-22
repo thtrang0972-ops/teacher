@@ -97,7 +97,10 @@ export function Gate(){
  const [role,R]=useState(0),[busy,B]=useState(false),[error,E]=useState(''),[session,S]=useState<any>(null);
  async function login(e:React.FormEvent<HTMLFormElement>){
  e.preventDefault();E('');const f=new FormData(e.currentTarget);
- const typed=String(f.get('email')).trim().toLowerCase();
+ if(busy)return;
+ const entry=String(f.get('email')).trim().toLowerCase();
+ const reviewerEmail='thtrang0972+thamdinh@gmail.com';
+ const typed=entry==='thamdinh'?reviewerEmail:entry;
  const aliases=['gvcn','n1','n2','n3','n4','n5','n6','lt','ht','tt','ld'];
  const slot=aliases.indexOf(typed);
  const input=slot===0?(localStorage.getItem('9a3.gvcn.alias')||''):slot>0?codes[slot]:typed;
@@ -110,7 +113,9 @@ export function Gate(){
  if(!email){E('Tài khoản này chưa được cấp quyền.');return}
  R(group);B(true);
  try{
- await signInWithEmailAndPassword(auth,email,String(f.get('pw')));
+ const loginResult=await signInWithEmailAndPassword(auth,email,String(f.get('pw')));
+ if(loginResult.user.uid==='BTkDbuYqJSZn5vXtMKCNMmYAx8u2'){S({reviewOnly:true});B(false);return}
+ if(email===reviewerEmail){await signOut(auth);E('UID thẩm định chưa khớp.');B(false);return}
  const raw=group?null:(await get(root)).val();
  if(group)S({ready:true})
  else {
@@ -120,6 +125,7 @@ export function Gate(){
  }
  }catch(err:any){await signOut(auth).catch(()=>{});E(err.code==='auth/invalid-credential'?'Sai tài khoản hoặc mật khẩu. Kiểm tra mật khẩu riêng của tài khoản này và tắt tự điền.':err.code?.includes('api-key')?'Kiểm tra lại apiKey trong cấu hình ứng dụng web.':err.message==='empty'?'Chưa có dữ liệu.':'Chưa tải được dữ liệu. Kiểm tra mạng, tài khoản, UID trong Rules và dữ liệu lớp. Không ghi thay đổi.')}finally{B(false)}
  }
+ if(session?.reviewOnly)return <ReviewDemo/>;
  if(session&&role)return <StudentWeek g={role}/>;
  if(session)return role?<Leader g={role} sheet={session}/>:<App initial={session.initial} version={session.version}/>;
  return <main className="min-h-screen grid place-items-center bg-slate-100 p-5"><form onSubmit={login} className="w-full max-w-sm bg-white rounded-3xl shadow-xl p-7 grid gap-4">
@@ -348,4 +354,31 @@ export function useDirect(data:any,saved:any,change:any,mark:any,busy:boolean,ve
  }catch{E('Hai người sửa cùng một ô. Sao chép phần đang sửa rồi tải lại để kiểm tra.')}
  },[live.v,data,saved,busy,version]);
  return live.error?'Mất kết nối sổ lớp. Kiểm tra quyền Firebase.':err
+}
+
+function ReviewDemo(){
+ const [week,W]=useState(15), [mode,M]=useState('Tất cả');
+ const modes=['Tất cả','Đi trễ','Nghỉ không phép','Cảnh báo','Tiến bộ'];
+ const sample=(i:number,w:number)=>({id:'HS'+String(i+1).padStart(2,'0'),group:1+i%6,
+ late:i===0?w-12:i===1?Math.max(0,14-w):(i+w)%11===0?1:0,
+ absent:(i+w)%13===0?1:0,good:(i*3+w)%5});
+ const rows=Array.from({length:18},(_,i)=>{
+ const r=sample(i,week),prior=sample(i,week-1);
+ const alert=r.absent>0||r.late>=2,up=!alert&&r.late+r.absent<prior.late+prior.absent;
+ return {...r,alert,up,note:alert?'Cần xác minh':up?'Tiến bộ':'Theo dõi'};
+ });
+ const shown=rows.filter(r=>mode===modes[0]||mode===modes[1]&&r.late>0||mode===modes[2]&&r.absent>0||mode===modes[3]&&r.alert||mode===modes[4]&&r.up);
+ function download(){
+ const csv=['Mã;Nhóm;Đi trễ;Nghỉ không phép;Điểm tốt;Nhận xét',...shown.map(r=>[r.id,r.group,r.late,r.absent,r.good,r.note].join(';'))];
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv.join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='Du_lieu_mau_Tuan_'+week+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+ }
+ return <main className="min-h-screen bg-slate-100 text-slate-800 p-4"><div className="max-w-5xl mx-auto space-y-4">
+ <header className="bg-blue-900 text-white p-5 rounded-2xl"><button className="float-right underline" onClick={logout}>Đăng xuất</button><b>THẨM ĐỊNH • DỮ LIỆU GIẢ LẬP</b><h1 className="text-2xl font-bold mt-3">Theo dõi nề nếp lớp mẫu</h1><p>Phiên bản minh họa riêng • Không kết nối sổ lớp thật</p></header>
+ <div className="flex flex-wrap gap-3 items-center"><label>Tuần <select className={field} value={week} onChange={e=>W(Number(e.target.value))}>{[13,14,15].map(w=><option key={w}>{w}</option>)}</select></label><button className={btn} onClick={download}>Xuất bảng mẫu CSV</button></div>
+ <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{[['Lượt đi trễ',rows.reduce((a,r)=>a+r.late,0)],['Nghỉ không phép',rows.reduce((a,r)=>a+r.absent,0)],['Cần xác minh',rows.filter(r=>r.alert).length],['Tiến bộ',rows.filter(r=>r.up).length]].map(([k,v])=><div key={k} className="rounded-xl bg-white p-4">{k}<div className="text-2xl font-bold text-blue-800">{v}</div></div>)}</div>
+ <section className="bg-white rounded-xl p-4"><b>Số lượt đi trễ theo tuần</b>{[13,14,15].map(w=>{const n=rows.reduce((a,_,i)=>a+sample(i,w).late,0);return <div key={w} className="flex items-center gap-3 my-2">Tuần {w}<div style={{height:12,width:n*8+'%',background:w===week?'#0f766e':'#94a3b8',borderRadius:6}}/>{n}</div>})}</section>
+ <nav className="flex flex-wrap gap-2">{modes.map(m=><button key={m} className={mode===m?btn:'rounded-lg bg-white px-3 py-2'} onClick={()=>M(m)}>{m}</button>)}</nav>
+ <p className="text-sm">Quy tắc minh họa cho {shown.length} kết quả đang hiển thị. Cần xác minh khi nghỉ không phép hoặc đi trễ từ hai lượt. Tiến bộ khi tổng hai loại giảm so với tuần trước và không còn cảnh báo.</p>
+ <div className="overflow-auto rounded-xl bg-white"><table className="w-full text-center"><thead className="bg-slate-200"><tr>{['Mã mẫu','Nhóm','Đi trễ','Nghỉ không phép','Điểm tốt','Nhận xét'].map(t=><th key={t} className="p-3">{t}</th>)}</tr></thead><tbody>{shown.map(r=><tr key={r.id} className="border-b border-slate-200"><td className="p-2">{r.id}</td><td>{r.group}</td><td>{r.late}</td><td>{r.absent}</td><td>{r.good}</td><td style={{color:r.alert?'#b91c1c':r.up?'#047857':'#475569'}}>{r.note}</td></tr>)}</tbody></table></div>
+ </div></main>
 }
