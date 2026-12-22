@@ -56,18 +56,19 @@ function withTerm2(data:AppState):AppState{
  const weeks=old.concat(dates.filter(w=>!old.some(x=>x.id===w.id))).sort((a,b)=>a.id-b.id);
  return {...data,weeks,metadata:{...data.metadata,semester:weeks.find(w=>w.id===data.currentWeekId)?.semester||data.metadata.semester}};
 }
-export default function App({initial,version}:{initial:AppState,version:number}){
+export default function App({initial,version,reviewOnly=false,onRestart}:{initial:AppState,version:number,reviewOnly?:boolean,onRestart?:()=>void}){
  const [appState,setAppState]=useState(()=>withTerm2(initial));
  const [saved,setSaved]=useState(initial);
  const stamp=useRef(version);
  const [busy,setBusy]=useState(false);
  const [syncFeedback,setSyncFeedback]=useState<string|null>(null);
- const issue=useDirect(appState,saved,setAppState,setSaved,busy,stamp.current);
- const dirty=JSON.stringify(appState)!==JSON.stringify(saved);
+ const issue=useDirect(appState,saved,setAppState,setSaved,busy,stamp.current,reviewOnly);
+ const dirty=!reviewOnly&&JSON.stringify(appState)!==JSON.stringify(saved);
  useEffect(()=>{if(!dirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty]);
  const [notice,setNotice]=useState('');
  const running=useRef(false);
  const syncOnly=async()=>{
+ if(reviewOnly){alert('Dữ liệu mẫu chỉ lưu trong phiên trải nghiệm.');return}
  if(running.current)return;
  running.current=true;setBusy(true);setNotice('Đang đồng bộ từ sổ đã lưu…');
  try{await syncBoard();setNotice('Đã đồng bộ từ sổ đã lưu lúc '+new Date().toLocaleTimeString('vi-VN'))}
@@ -75,11 +76,12 @@ export default function App({initial,version}:{initial:AppState,version:number})
  finally{running.current=false;setBusy(false)}
  };
  useEffect(()=>{
- if(busy||issue)return;
+ if(reviewOnly||busy||issue)return;
  const timer=setTimeout(()=>void syncOnly(),650);
  return ()=>clearTimeout(timer);
  },[saved,issue]);
  const handleForceSync=async()=>{
+ if(reviewOnly){setSaved(appState);alert('Đã ghi nhận trong phiên trải nghiệm.');return}
  if(busy||running.current)return;
  if(!dirty){await syncOnly();return}
  const ordered=appState.weeks.filter(Boolean).slice().sort((a,b)=>a.id-b.id);
@@ -843,7 +845,11 @@ export default function App({initial,version}:{initial:AppState,version:number})
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-['Be_Vietnam_Pro',sans-serif]">
-      {issue&&<p className="bg-red-100 text-red-900 p-3">{issue}</p>}<TeacherBar sync={syncOnly} notice={notice} data={appState} change={setAppState} dirty={dirty} busy={busy} save={handleForceSync} exit={handleLogout}/>
+      {issue&&<p className="bg-red-100 text-red-900 p-3">{issue}</p>}{reviewOnly?<div className="bg-slate-950 text-white px-4 py-2 flex flex-wrap gap-3 items-center text-sm">
+ <strong className="text-amber-300">THẨM ĐỊNH · DỮ LIỆU MẪU</strong>
+ <span className="flex-1">Thay đổi chỉ có hiệu lực trong phiên này. Đồng bộ đám mây đã tắt.</span>
+ <button className="bg-blue-700 px-3 py-1 rounded-lg" onClick={onRestart}>Đặt lại lớp mẫu</button>
+ <button className="underline" onClick={handleLogout}>Đăng xuất</button></div>:<TeacherBar sync={syncOnly} notice={notice} data={appState} change={setAppState} dirty={dirty} busy={busy} save={handleForceSync} exit={handleLogout}/>}
       {weeks.some(w=>w.id===35&&w.semester===2)&&<div className="print:hidden bg-blue-50 text-blue-950 border-b border-blue-200 px-4 py-2 flex gap-3 items-center flex-wrap text-sm">
         <label className="font-semibold">Học kỳ <select aria-label="Chuyển học kỳ" className="bg-white border border-blue-200 rounded-lg px-2 py-1" value={currentWeek.semester||1} onChange={e=>handleSelectWeek(+e.target.value===2?19:1)}>
           <option value={1}>I · Tuần 1–18</option><option value={2}>II · Tuần 19–35</option>
@@ -884,7 +890,7 @@ export default function App({initial,version}:{initial:AppState,version:number})
           setIsQuickEntryOpen(true);
         }}
         onOpenClassRoster={() => setIsClassRosterOpen(true)}
-        onOpenImportRoster={() => setIsImportModalOpen(true)}
+        onOpenImportRoster={() => reviewOnly ? alert('Lớp mẫu đã có sẵn danh sách. Vui lòng không nhập thông tin thật.') : setIsImportModalOpen(true)}
         onOpenSettings={() => setIsClassSettingsOpen(true)}
         onOpenPrint={() => setIsPrintOpen(true)}
         onOpenCopyWeekData={() => setIsCopyWeekModalOpen(true)}
@@ -929,7 +935,7 @@ export default function App({initial,version}:{initial:AppState,version:number})
             onAddStudent={handleAddStudent}
             onDeleteStudent={handleDeleteStudent}
             onOpenClassRoster={() => setIsClassRosterOpen(true)}
-            onOpenImportRoster={() => setIsImportModalOpen(true)}
+            onOpenImportRoster={() => reviewOnly ? alert('Lớp mẫu đã có sẵn danh sách. Vui lòng không nhập thông tin thật.') : setIsImportModalOpen(true)}
             className={metadata.className}
             teacherName={metadata.homeroomTeacher}
             onOpenRoleRemarks={() => setIsRoleRemarksOpen(true)}
@@ -1037,7 +1043,7 @@ export default function App({initial,version}:{initial:AppState,version:number})
         onUpdateStudent={handleUpdateStudent}
         onDeleteStudent={handleDeleteStudent}
         onResetData={handleResetData}
-        onOpenImportModal={() => setIsImportModalOpen(true)}
+        onOpenImportModal={() => reviewOnly ? alert('Lớp mẫu đã có sẵn danh sách. Vui lòng không nhập thông tin thật.') : setIsImportModalOpen(true)}
         onClearAllStudents={handleClearAllStudents}
         onSyncAllRoles={handleSyncAllRoles}
       />

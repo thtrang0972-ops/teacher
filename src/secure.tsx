@@ -114,7 +114,7 @@ export function Gate(){
  R(group);B(true);
  try{
  const loginResult=await signInWithEmailAndPassword(auth,email,String(f.get('pw')));
- if(loginResult.user.uid==='BTkDbuYqJSZn5vXtMKCNMmYAx8u2'){S({reviewOnly:true});B(false);return}
+ if(loginResult.user.uid==='BTkDbuYqJSZn5vXtMKCNMmYAx8u2'){await signOut(auth);S({reviewOnly:true});B(false);return}
  if(email===reviewerEmail){await signOut(auth);E('UID thẩm định chưa khớp.');B(false);return}
  const raw=group?null:(await get(root)).val();
  if(group)S({ready:true})
@@ -164,7 +164,7 @@ const ids=labels.slice(1).map((_,i)=>i+1);
 const officerPath=(week:string,g:number)=>base+'weeklyRemarks/'+week+'/officerRemarks/'+sections[g-7];
 function useLive(path:string){
  const [s,S]=useState<any>({});
- React.useEffect(()=>onValue(ref(db,path),x=>S({path,v:x.val()}),()=>S({path,error:true})),[path]);
+ React.useEffect(()=>!path?undefined:onValue(ref(db,path),x=>S({path,v:x.val()}),()=>S({path,error:true})),[path]);
  return s.path===path?s:{};
 }
 function useWeek(){
@@ -337,8 +337,8 @@ function reconcile(old:any,local:any,remote:any):any{
  }
  throw Error('conflict')
 }
-export function useDirect(data:any,saved:any,change:any,mark:any,busy:boolean,version:number){
- const live=useLive('cn_nenep_data');
+export function useDirect(data:any,saved:any,change:any,mark:any,busy:boolean,version:number,reviewOnly=false){
+ const live=useLive(reviewOnly?'':'cn_nenep_data');
  const [err,E]=useState('');
  React.useEffect(()=>{
  if(busy||!live.v?.appData)return;
@@ -356,29 +356,34 @@ export function useDirect(data:any,saved:any,change:any,mark:any,busy:boolean,ve
  return live.error?'Mất kết nối sổ lớp. Kiểm tra quyền Firebase.':err
 }
 
-function ReviewDemo(){
- const [week,W]=useState(15), [mode,M]=useState('Tất cả');
- const modes=['Tất cả','Đi trễ','Nghỉ không phép','Cảnh báo','Tiến bộ'];
- const sample=(i:number,w:number)=>({id:'HS'+String(i+1).padStart(2,'0'),group:1+i%6,
- late:i===0?w-12:i===1?Math.max(0,14-w):(i+w)%11===0?1:0,
- absent:(i+w)%13===0?1:0,good:(i*3+w)%5});
- const rows=Array.from({length:18},(_,i)=>{
- const r=sample(i,week),prior=sample(i,week-1);
- const alert=r.absent>0||r.late>=2,up=!alert&&r.late+r.absent<prior.late+prior.absent;
- return {...r,alert,up,note:alert?'Cần xác minh':up?'Tiến bộ':'Theo dõi'};
- });
- const shown=rows.filter(r=>mode===modes[0]||mode===modes[1]&&r.late>0||mode===modes[2]&&r.absent>0||mode===modes[3]&&r.alert||mode===modes[4]&&r.up);
- function download(){
- const csv=['Mã;Nhóm;Đi trễ;Nghỉ không phép;Điểm tốt;Nhận xét',...shown.map(r=>[r.id,r.group,r.late,r.absent,r.good,r.note].join(';'))];
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv.join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download='Du_lieu_mau_Tuan_'+week+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+import {INITIAL_METADATA,INITIAL_WEEKS} from './data/initialData';
+
+function sampleClass(){
+ const students=Array.from({length:30},(_,i)=>({
+  id:'demo-'+(i+1),stt:i+1,name:'HS '+String(i+1).padStart(2,'0')+' · '+['An','Mai','Minh','Vy','Nam','Lan','Sơn','Hoa','Huy','Hà'][i%10],
+  gender:i%2?'Nữ':'Nam',groupId:1+Math.floor(i/5),isLeader:i%5===0,role:i%5===0?'Nhóm trưởng':'Học sinh'
+ }));
+ const metadata={...INITIAL_METADATA,className:'9A3 MẪU',homeroomTeacher:'Giáo viên mẫu',
+  monitorName:students[1].name,academicViceMonitorName:students[6].name,laborViceMonitorName:students[11].name,
+  disciplineViceMonitorName:students[16].name,groupLeaders:Object.fromEntries(students.filter(s=>s.isLeader).map(s=>[s.groupId,s.name]))};
+ const weeklyRecords:any={},weeklyRemarks:any={},morningDutyRecords:any[]=[],afternoonRecords:any[]=[];
+ for(const w of INITIAL_WEEKS.slice(0,15)){
+  const n=w.id;
+  weeklyRemarks[n]={};
+  weeklyRecords[n]=Object.fromEntries(students.map((s,i)=>[s.id,{
+   ...Object.fromEntries(CRITERIA_LIST.map(c=>[c.key,0])),studentId:s.id,
+   diTre:i===2&&n>=14?2:i===8&&n===14?3:+((i+n)%17===0),
+   nghiKP:+(i===12&&n===15),nghiCP:+((i+n)%23===0),
+   phatBieu:(i+n)%4,diemTot:(i*3+n)%5,matTratTu:+((i+n)%7===0),ktbKlbKsb:+((i+n)%13===0)
+  }]));
+  const entry=(s:typeof students[number])=>({id:'demo-'+n+'-'+s.id,weekId:n,date:w.startDate,dayOfWeek:'Thứ 2',studentId:s.id,studentName:s.name,groupId:s.groupId,penaltyPoints:2,recordedBy:students[1].name,createdAt:w.startDate+'T07:00:00+07:00'});
+  morningDutyRecords.push({...entry(students[n]),violationType:'matTratTu15p',violationLabel:'Mất trật tự'});
+  afternoonRecords.push({...entry(students[n+5]),sessionName:'Tin học',subject:'TinHoc',subjectLabel:'Tin học',violationType:'matTratTu',violationLabel:'Mất trật tự'});
  }
- return <main className="min-h-screen bg-slate-100 text-slate-800 p-4"><div className="max-w-5xl mx-auto space-y-4">
- <header className="bg-blue-900 text-white p-5 rounded-2xl"><button className="float-right underline" onClick={logout}>Đăng xuất</button><b>THẨM ĐỊNH • DỮ LIỆU GIẢ LẬP</b><h1 className="text-2xl font-bold mt-3">Theo dõi nề nếp lớp mẫu</h1><p>Phiên bản minh họa riêng • Không kết nối sổ lớp thật</p></header>
- <div className="flex flex-wrap gap-3 items-center"><label>Tuần <select className={field} value={week} onChange={e=>W(Number(e.target.value))}>{[13,14,15].map(w=><option key={w}>{w}</option>)}</select></label><button className={btn} onClick={download}>Xuất bảng mẫu CSV</button></div>
- <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{[['Lượt đi trễ',rows.reduce((a,r)=>a+r.late,0)],['Nghỉ không phép',rows.reduce((a,r)=>a+r.absent,0)],['Cần xác minh',rows.filter(r=>r.alert).length],['Tiến bộ',rows.filter(r=>r.up).length]].map(([k,v])=><div key={k} className="rounded-xl bg-white p-4">{k}<div className="text-2xl font-bold text-blue-800">{v}</div></div>)}</div>
- <section className="bg-white rounded-xl p-4"><b>Số lượt đi trễ theo tuần</b>{[13,14,15].map(w=>{const n=rows.reduce((a,_,i)=>a+sample(i,w).late,0);return <div key={w} className="flex items-center gap-3 my-2">Tuần {w}<div style={{height:12,width:n*8+'%',background:w===week?'#0f766e':'#94a3b8',borderRadius:6}}/>{n}</div>})}</section>
- <nav className="flex flex-wrap gap-2">{modes.map(m=><button key={m} className={mode===m?btn:'rounded-lg bg-white px-3 py-2'} onClick={()=>M(m)}>{m}</button>)}</nav>
- <p className="text-sm">Quy tắc minh họa cho {shown.length} kết quả đang hiển thị. Cần xác minh khi nghỉ không phép hoặc đi trễ từ hai lượt. Tiến bộ khi tổng hai loại giảm so với tuần trước và không còn cảnh báo.</p>
- <div className="overflow-auto rounded-xl bg-white"><table className="w-full text-center"><thead className="bg-slate-200"><tr>{['Mã mẫu','Nhóm','Đi trễ','Nghỉ không phép','Điểm tốt','Nhận xét'].map(t=><th key={t} className="p-3">{t}</th>)}</tr></thead><tbody>{shown.map(r=><tr key={r.id} className="border-b border-slate-200"><td className="p-2">{r.id}</td><td>{r.group}</td><td>{r.late}</td><td>{r.absent}</td><td>{r.good}</td><td style={{color:r.alert?'#b91c1c':r.up?'#047857':'#475569'}}>{r.note}</td></tr>)}</tbody></table></div>
- </div></main>
+ return setup({metadata,students,weeks:INITIAL_WEEKS,currentWeekId:15,weeklyRecords,weeklyRemarks,morningDutyRecords,afternoonRecords});
+}
+function ReviewDemo(){
+ const [run,restart]=useState(0);
+ const initial=React.useMemo(()=>sampleClass(),[run]);
+ return <App key={run} initial={initial} version={0} reviewOnly onRestart={()=>restart(n=>n+1)}/>;
 }
