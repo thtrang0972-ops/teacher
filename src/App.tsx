@@ -39,7 +39,7 @@ import {
 import { calculateGroupSummaries } from './utils/scoring';
 import { syncRolesAndAccounts } from './utils/syncRoles';
 
-import {useDirect,TeacherBar,logout,saveClass} from './secure';
+import {syncBoard,explainSync,useDirect,TeacherBar,logout,saveClass} from './secure';
 // Lịch THCS An Giang 2026–2027. Chỉ bổ sung tuần còn thiếu khi mở sổ.
 const dayISO=(offset:number)=>new Date(Date.UTC(2027,0,11+offset)).toISOString().slice(0,10);
 const vnDate=(iso:string)=>iso.split('-').reverse().join('/');
@@ -65,15 +65,29 @@ export default function App({initial,version}:{initial:AppState,version:number})
  const issue=useDirect(appState,saved,setAppState,setSaved,busy,stamp.current);
  const dirty=JSON.stringify(appState)!==JSON.stringify(saved);
  useEffect(()=>{if(!dirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty]);
+ const [notice,setNotice]=useState('');
+ const running=useRef(false);
+ const syncOnly=async()=>{
+ if(running.current)return;
+ running.current=true;setBusy(true);setNotice('Đang đồng bộ từ sổ đã lưu…');
+ try{await syncBoard();setNotice('Đã đồng bộ từ sổ đã lưu lúc '+new Date().toLocaleTimeString('vi-VN'))}
+ catch(e){setNotice('Chưa đồng bộ. '+explainSync(e))}
+ finally{running.current=false;setBusy(false)}
+ };
+ useEffect(()=>{
+ if(busy||issue)return;
+ const timer=setTimeout(()=>void syncOnly(),650);
+ return ()=>clearTimeout(timer);
+ },[saved,issue]);
  const handleForceSync=async()=>{
- if(busy)return;
- if(!dirty){window.location.reload();return}
+ if(busy||running.current)return;
+ if(!dirty){await syncOnly();return}
  const ordered=appState.weeks.filter(Boolean).slice().sort((a,b)=>a.id-b.id);
  if(ordered.some((w,i)=>w.id>=19&&w.id<=35&&(!w.startDate||!w.endDate||w.startDate>w.endDate||(i>0&&ordered[i-1].endDate>=w.startDate)))){alert('Kiểm tra lại ngày bắt đầu, kết thúc và các tuần bị trùng trong HKII.');return}
  if(!confirm('Lưu thay đổi của lớp vào Firebase?'))return;
- setBusy(true);
- try{stamp.current=await saveClass(appState,stamp.current,saved);setSaved(appState);setSyncFeedback('Đã lưu');}
- catch{alert('Chưa lưu. Kiểm tra mạng, quyền và dữ liệu đã thay đổi trên máy khác. Không đóng trang khi chưa sao lưu các chỉnh sửa.')}
+ setBusy(true);setNotice('Đang lưu sổ…');
+ try{stamp.current=await saveClass(appState,stamp.current,saved);setSaved(appState);setSyncFeedback(null);setNotice('Đã lưu sổ.');}
+ catch(e){setNotice('Chưa lưu. '+explainSync(e))}
  finally{setBusy(false)}
  };
  const handleLogout=()=>{if(!busy&&(!dirty||confirm('Đăng xuất và bỏ thay đổi chưa lưu?')))void logout()};
@@ -829,7 +843,7 @@ export default function App({initial,version}:{initial:AppState,version:number})
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-['Be_Vietnam_Pro',sans-serif]">
-      {issue&&<p className="bg-red-100 text-red-900 p-3">{issue}</p>}<TeacherBar data={appState} change={setAppState} dirty={dirty} busy={busy} save={handleForceSync} exit={handleLogout}/>
+      {issue&&<p className="bg-red-100 text-red-900 p-3">{issue}</p>}<TeacherBar sync={syncOnly} notice={notice} data={appState} change={setAppState} dirty={dirty} busy={busy} save={handleForceSync} exit={handleLogout}/>
       {weeks.some(w=>w.id===35&&w.semester===2)&&<div className="print:hidden bg-blue-50 text-blue-950 border-b border-blue-200 px-4 py-2 flex gap-3 items-center flex-wrap text-sm">
         <label className="font-semibold">Học kỳ <select aria-label="Chuyển học kỳ" className="bg-white border border-blue-200 rounded-lg px-2 py-1" value={currentWeek.semester||1} onChange={e=>handleSelectWeek(+e.target.value===2?19:1)}>
           <option value={1}>I · Tuần 1–18</option><option value={2}>II · Tuần 19–35</option>
@@ -863,7 +877,7 @@ export default function App({initial,version}:{initial:AppState,version:number})
         currentWeekId={currentWeekId}
         currentAccount={currentAccount}
         syncFeedback={syncFeedback}
-        onForceSync={handleForceSync}
+        onForceSync={syncOnly}
         onSelectWeek={handleSelectWeek}
         onOpenQuickEntry={() => {
           setQuickEntryStudent(null);

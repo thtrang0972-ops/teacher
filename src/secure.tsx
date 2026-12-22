@@ -41,7 +41,7 @@ export async function saveClass(data:AppState,version:number,saved:AppState){
  if(!old?.appData || !same(old.appData.weeklyRecords||{},saved.weeklyRecords)||!same(setup(old.appData).weeklyRemarks,saved.weeklyRemarks)|| (old.updatedAt??0)!==version)return;
  return {...old,appData:payload,updatedAt:Math.max(Date.now(),version+1)};
  },{applyLocally:false});
- if(!t.committed)throw Error();
+ if(!t.committed)throw Error('Có dữ liệu mới trên Firebase. Tải bản sao sổ trước khi đối chiếu.');
  return t.snapshot.val().updatedAt;
 }
 const codes=['','nhom1','nhom2','nhom3','nhom4','nhom5','nhom6','loptruong','lophoc','loptrattu','loplaodong'];
@@ -49,23 +49,48 @@ const labels=['','Nhóm 1','Nhóm 2','Nhóm 3','Nhóm 4','Nhóm 5','Nhóm 6','L�
 const sections=['monitorRemark','academicRemark','disciplineRemark','laborRemark'];
 const roles=['monitorName','academicViceMonitorName','disciplineViceMonitorName','laborViceMonitorName'];
 const ratings=['Tốt','Khá','Trung bình','Cần cố gắng'];
-function Officer({g,sheet}:{g:number,sheet:any}){
- const [body,T]=useState<string>(sheet.entry?.body||''),[rating,A]=useState<string>(sheet.entry?.rating||''),[rev,V]=useState(sheet.entry?.rev||0),[busy,B]=useState(false),[msg,M]=useState('');
- const prompts=['Tổng kết tuần, việc cần cải thiện và đề xuất cho tuần tới.','Nhận xét truy bài, chuẩn bị bài và tham gia xây dựng bài.','Nhận xét chuyên cần, trật tự và việc thực hiện nội quy.','Nhận xét trực nhật, vệ sinh phòng học và bảo quản bàn ghế.'];
- async function send(){
- B(true);try{
- const patch:any={[desk+'status/w'+sheet.week+'/'+g]:serverTimestamp()};
- const path=officerPath(sheet.week,g)+'/';
- patch[path+(g===7?'generalSummary':'content')]=body.trim();
- if(g!==7)patch[path+'rating']=rating;
- await update(ref(db),patch);
- M('Đã lưu trực tiếp vào sổ tuần.');}catch{M('Chưa lưu được. Sao chép nội dung trước khi kiểm tra lại tuần và quyền truy cập.')}finally{B(false)}
+type Patch=Record<string,any>
+function useAuto(){
+ const pending=React.useRef<Patch>({}),sending=React.useRef(false),timer=React.useRef<number>(0);
+ const [state,setState]=useState(''),connection=useLive('.info/connected');
+ const busy=()=>sending.current||Object.keys(pending.current).length>0;
+ async function flush(){
+ clearTimeout(timer.current);
+ if(sending.current||!busy())return;
+ const data=pending.current;pending.current={};sending.current=true;setState('saving');
+ try{
+ await update(ref(db),data);sending.current=false;
+ if(busy())void flush();else setState('saved')
+ }catch{
+ sending.current=false;pending.current={...data,...pending.current};setState('error')
  }
- return <main className="max-w-xl mx-auto p-6 grid gap-4"><div className="flex justify-between"><b className="text-blue-700">9A3 • Tuần {sheet.week}</b><button onClick={logout}>Đăng xuất</button></div>
- <h1 className="text-2xl font-bold">{labels[g]}</h1><p>{prompts[g-7]} Không đưa thông tin riêng của bạn học vào báo cáo.</p>
- {g!==7&&<label>Xếp loại<select className={field} disabled={busy} value={rating} onChange={e=>{A(e.target.value);M('Chưa lưu thay đổi')}}><option value="">Chọn mức</option>{ratings.map(v=><option key={v}>{v}</option>)}</select></label>}
- <textarea className={field} placeholder="Nhập báo cáo tuần…" rows={8} maxLength={2000} disabled={busy} value={body} onChange={e=>{T(e.target.value);M('Chưa lưu thay đổi')}}/>
- <button className={btn} disabled={busy||!body.trim()||(g!==7&&!rating)} onClick={send}>Lưu vào sổ</button><p role="status">{msg}</p></main>
+ }
+ function push(p:Patch){
+ pending.current={...pending.current,...p};setState('saving');clearTimeout(timer.current);
+ timer.current=window.setTimeout(flush,600)
+ }
+ React.useEffect(()=>{
+ function warn(e:BeforeUnloadEvent){if(busy()){e.preventDefault();e.returnValue='';void flush()}}
+ function hide(){if(document.hidden)void flush()}
+ window.addEventListener('beforeunload',warn);document.addEventListener('visibilitychange',hide);
+ return ()=>{window.removeEventListener('beforeunload',warn);document.removeEventListener('visibilitychange',hide)}
+ },[]);
+ function leave(){
+ if(!busy())return true;
+ void flush();alert('Chưa lưu xong. Giữ trang mở và chờ thông báo Đã lưu.');return false
+ }
+ const text=connection.v===false?(busy()?'Mất mạng • Chưa lưu, giữ trang mở':'Đang kết nối…'):state==='saving'?'Đang lưu…':state==='saved'?'✓ Đã lưu vào sổ':state==='error'?'Chưa lưu. Kiểm tra khóa tuần và quyền nhập.':'Tự động lưu khi nhập';
+ return {push,leave,busy,bar:<div role="status" className={'sticky top-0 z-30 rounded-lg p-3 font-semibold mb-3 '+(state==='error'||connection.v===false?'bg-amber-100 text-amber-900':'bg-emerald-100 text-emerald-900')}>{text} {state==='error'&&<button className={btn} onClick={flush}>Thử lại</button>}</div>}
+}
+function Officer({g,sheet}:{g:number,sheet:any}){
+ const [body,T]=useState<string>(sheet.entry.body),[rating,A]=useState<string>(sheet.entry.rating);
+ const path=officerPath(sheet.week,g)+'/';
+ const prompts=['Tổng kết tuần và đề xuất cho tuần tới.','Nhận xét truy bài, chuẩn bị bài và phát biểu.','Nhận xét chuyên cần và trật tự.','Nhận xét trực nhật và vệ sinh lớp.'];
+ return <main className="max-w-xl mx-auto p-5 grid gap-4"><h2 className="text-xl font-bold">{labels[g]}</h2>
+ <p>{prompts[g-7]} Tránh ghi thông tin riêng tư.</p>
+ {g!==7&&<label>Xếp loại<select className={field} value={rating} onChange={e=>{A(e.target.value);sheet.write({[path+'rating']:e.target.value})}}><option disabled value="">Chọn mức</option>{ratings.map(v=><option key={v}>{v}</option>)}</select></label>}
+ <textarea className={field} placeholder="Nhập nhận xét tuần…" rows={7} maxLength={2000} value={body} onChange={e=>{const v=e.target.value;T(v);if(v.trim())sheet.write({[path+(g===7?'generalSummary':'content')]:v.trim()})}}/>
+ {!body.trim()&&<p>Để trống sẽ giữ nội dung đã lưu. Nhập “Không có” nếu cần thay nội dung cũ.</p>}</main>
 }
 export function Gate(){
  const [role,R]=useState(0),[busy,B]=useState(false),[error,E]=useState(''),[session,S]=useState<any>(null);
@@ -105,26 +130,24 @@ export function Gate(){
  {localStorage.getItem('9a3.gvcn.alias')&&<button type="button" onClick={()=>{localStorage.removeItem('9a3.gvcn.alias');location.reload()}}>Quên email giáo viên</button>}
  <small>Chỉ sử dụng tài khoản do giáo viên cấp. Phiên đăng nhập kết thúc khi tải lại trang.</small></form></main>
 }
-function counts(record:any){return Object.fromEntries(CRITERIA_LIST.map(c=>[c.key,Number(record?.[c.key]||0)]))}
-const equal=(a:any,b:any)=>JSON.stringify(counts(a))===JSON.stringify(counts(b));
 function Leader({g,sheet}:{g:number,sheet:any}){
- const [items,I]=useState<any>(sheet.entry?.items||sheet.base),[msg,M]=useState(''),[busy,B]=useState(false);
- const prev=React.useRef(sheet.base);
- async function send(){
- B(true);try{
- const patch:any={[desk+'status/w'+sheet.week+'/'+g]:serverTimestamp()};
- for(const id of Object.keys(sheet.roster)){
- const path=base+'weeklyRecords/'+sheet.week+'/'+id+'/';
- for(const c of CRITERIA_LIST)if(items[id][c.key]!==prev.current[id][c.key]){
- patch[path+c.key]=items[id][c.key];patch[path+'studentId']=id;
- }}
- await update(ref(db),patch);prev.current=items;
- M('Đã lưu trực tiếp vào sổ tuần.');}catch{M('Chưa lưu được. Kiểm tra quyền, kết nối và tuần đang mở.')}finally{B(false)}
+ const [items,I]=useState<any>(sheet.base),[query,Q]=useState('');
+ function edit(id:string,key:string,n:number){
+ if(!Number.isInteger(n)||n<0||n>999)return;
+ const p=base+'weeklyRecords/'+sheet.week+'/'+id+'/';
+ I((prev:any)=>({...prev,[id]:{...prev[id],[key]:n}}));sheet.write({[p+key]:n,[p+'studentId']:id});
  }
- return <main className="max-w-3xl m-auto p-5"><button className={btn+' float-right'} onClick={logout}>Đăng xuất</button><h1 className="text-2xl font-bold">Nhóm {g} • Tuần {sheet.week}</h1><p className="my-4">Chọn học sinh để nhập tổng số lượt của cả tuần. Kiểm tra lại trước khi lưu.</p>
- {Object.entries(sheet.roster).map(([id,n])=><details key={id} className="mb-2 p-4 border rounded-xl"><summary className="font-semibold cursor-pointer">{String(n)}</summary>
- {CRITERIA_LIST.map(c=><label className="flex items-center justify-between my-2" key={c.key}>{c.name}<input disabled={busy} type="number" min={0} max={999} className="border p-1 w-20" value={items[id]?.[c.key]??0} onFocus={e=>e.target.select()} onChange={e=>{const v=+e.target.value;if(Number.isInteger(v)&&v>=0&&v<=999){M('Chưa lưu thay đổi');I({...items,[id]:{...items[id],[c.key]:v}})}}}/></label>)}</details>)}
- <button className={btn} disabled={busy} onClick={send}>Lưu vào sổ</button> {msg}</main>
+ const group=Object.keys(sheet.roster).filter(id=>sheet.roster[id].toLowerCase().includes(query.toLowerCase()));
+ return <main className="p-3"><h2 className="font-bold text-xl mb-2">Nhóm {g} • Tuần {sheet.week}</h2>
+ <p className="mb-3">Chọn học sinh, bấm + hoặc − để đổi số lượt. Có thể gõ trực tiếp tổng số lượt của tuần.</p>
+ <input type="search" className={field+' mb-3'} placeholder="Tìm học sinh trong nhóm" value={query} onChange={e=>Q(e.target.value)}/>
+ {group.map(id=><details key={id} className="mb-2 border rounded-xl"><summary className="p-4 font-semibold text-blue-900 cursor-pointer">{sheet.roster[id]}</summary>
+ {CRITERIA_LIST.map(c=>{const v=items[id][c.key];const step='rounded-lg text-xl font-bold bg-blue-100 text-blue-900 w-10 h-10 disabled:opacity-40';return <div key={c.key} className="flex items-center justify-between gap-1 p-2 border-t">
+ <span>{c.name}</span><div className="flex gap-1 items-center">
+ <button className={step} disabled={v<=0} aria-label={'Giảm '+c.name} onClick={()=>edit(id,c.key,v-1)}>−</button>
+ <input className="w-12 h-10 border rounded-lg text-center font-bold" type="text" inputMode="numeric" aria-label={c.name} value={v} onFocus={e=>e.target.select()} onChange={e=>{if(/^\d{0,3}$/.test(e.target.value))edit(id,c.key,Number(e.target.value))}}/>
+ <button className={step} disabled={v>=999} aria-label={'Tăng '+c.name} onClick={()=>edit(id,c.key,v+1)}>+</button></div></div>})}</details>)}
+ {!group.length&&<p>Không tìm thấy học sinh.</p>}</main>
 }
 const base='cn_nenep_data/appData/';
 const desk='lop9A3/';
@@ -147,7 +170,7 @@ function useWeek(){
 function StudentWeek({g}:{g:number}){
  const {cal,locks,active}=useWeek();
  const roster=useLive(g<=6?desk+'groups/'+g:desk+'calendar');
- const [chosen,C]=useState(''),[tab,T]=useState('home');
+ const [chosen,C]=useState(''),[tab,T]=useState('input');const auto=useAuto();
  const k=chosen||active||'',week=k.slice(1);
  const board=useLive(desk+'board/'+(k||'w0'));
  const status=useLive(desk+'status/'+(k||'w0')+'/'+g);
@@ -157,13 +180,14 @@ function StudentWeek({g}:{g:number}){
  const table:any[]=Object.values(board.v?.rows||{}).sort((a:any,b:any)=>a.rank-b.rank);
  return <div className="min-h-screen bg-slate-100 text-slate-900">
  <header className="bg-blue-900 text-white p-5"><div className="max-w-5xl mx-auto">
- <button className="float-right underline" onClick={logout}>Đăng xuất</button>
+ <button className="float-right underline" onClick={()=>{if(auto.leave())void logout()}}>Đăng xuất</button>
  <p>TH & THCS Phước Hưng • {labels[g]}</p><h1 className="font-bold text-2xl my-3">Quản lý nề nếp lớp 9A3</h1>
- <select className="text-slate-900 bg-white rounded-lg p-2" value={chosen} onChange={e=>{C(e.target.value);T('home')}}><option value="">Theo lịch {active?'• Tuần '+active.slice(1):''}</option>
+ <select className="text-slate-900 bg-white rounded-lg p-2" value={chosen} onChange={e=>{if(auto.leave()){C(e.target.value);T('input')}}}><option value="">Theo lịch {active?'• Tuần '+active.slice(1):''}</option>
  {Object.keys(cal.v||{}).sort((a,b)=>+a.slice(1)- +b.slice(1)).map(x=><option key={x} value={x}>Tuần {x.slice(1)} • HK {cal.v[x].term}</option>)}</select>
  <nav className="flex flex-wrap gap-2 mt-4">{[['home','Trang chủ thi đua 6 nhóm'],['input',g<=6?'Sổ nề nếp tuần':'Nhận xét tuần']].map(([v,title])=><button key={v} onClick={()=>T(v)} className={tab===v?'bg-white rounded-lg text-blue-900 p-2 font-bold':btn}>{title}</button>)}</nav></div></header>
  <section className="max-w-5xl mx-auto p-4">
- <div className="rounded-xl bg-white p-4 mb-4 font-semibold">{msg||('Tuần '+week+' • '+cal.v[k]?.label+' • '+(locked?'Chỉ xem':status.v?'Đã lưu vào sổ':'Đang mở nhập'))}</div>
+ <div className="rounded-xl bg-white p-4 mb-4 font-semibold">{msg||('Tuần '+week+' • '+cal.v[k]?.label+' • '+(locked?'Chỉ xem':'Đang mở nhập'))}</div>
+ {auto.busy()||(!msg&&!locked)?auto.bar:null}
  {!msg&&<><div hidden={tab!=='home'}>
  <h2 className="text-xl font-bold mb-3">Bảng thi đua tuần {week}</h2>
  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{table.map(x=><article key={x.groupId} className="bg-white rounded-2xl p-5 border border-blue-100">
@@ -172,17 +196,18 @@ function StudentWeek({g}:{g:number}){
  <span>{x.memberCount} thành viên • +{x.totalBonus} / −{x.totalPenalty} điểm</span></article>)}</div>
  <p className="my-4">{table.length?'Bảng tổng hợp đồng bộ khi sổ giáo viên mở.':'Chưa có bảng tổng hợp tuần này.'}</p>
  <button className={btn} onClick={()=>T('input')}>{locked?'Xem':'Nhập'} • {labels[g]}</button></div>
- <div hidden={tab!=='input'}>{k?<Editor key={k+JSON.stringify(roster.v)} g={g} week={week} roster={roster.v} locked={locked}/>:null}</div></>}
+ <div hidden={tab!=='input'}>{k?<Editor key={k+JSON.stringify(roster.v)} g={g} push={auto.push} week={week} roster={roster.v} locked={locked}/>:null}</div></>}
  </section></div>
 }
-function Editor({g,week,roster,locked}:any){
+function Editor({g,week,roster,locked,push}:any){
  const [sheet,S]=useState<any>(null),[error,E]=useState(false);
  React.useEffect(()=>{
+ const write=(patch:Patch)=>push({...patch,[desk+'status/w'+week+'/'+g]:serverTimestamp()});
  let alive=true;
  (async()=>{
  if(g>6){
  const x=(await get(ref(db,officerPath(week,g)))).val()||{};
- if(alive)S({week,entry:{body:x.generalSummary||x.content||'',rating:x.rating||''}});
+ if(alive)S({week,write,entry:{body:x.generalSummary||x.content||'',rating:x.rating||''}});
  }else{
  if(!roster)throw Error();
  const items:any={};
@@ -190,7 +215,7 @@ function Editor({g,week,roster,locked}:any){
  items[id]={};
  await Promise.all(CRITERIA_LIST.map(async c=>{items[id][c.key]=(await get(ref(db,base+'weeklyRecords/'+week+'/'+id+'/'+c.key))).val()??0}));
  }));
- if(alive)S({week,base:items,roster});
+ if(alive)S({week,write,base:items,roster});
  }
  })().catch(()=>{if(alive)E(true)});
  return ()=>{alive=false}
@@ -201,29 +226,46 @@ function shared(data:AppState){
  const calendar:any={},groups:any={},board:any={};
  for(const w of data.weeks.filter(Boolean)){
  const from=Date.parse(w.startDate+'T00:00:00+07:00'),until=Date.parse(w.endDate+'T00:00:00+07:00')+86400000;
- if(!(from<until)||Object.values(calendar).some((v:any)=>from<v.until&&until>v.from))throw Error();
- calendar['w'+w.id]={from,until,term:w.semester,label:w.startDate+' → '+w.endDate};
+ if(!(from<until))throw Error('Lịch tuần '+w.id+' có ngày không hợp lệ.');
+ const overlap=Object.keys(calendar).find(k=>from<calendar[k].until&&until>calendar[k].from);
+ if(overlap)throw Error('Lịch tuần '+w.id+' trùng tuần '+overlap.slice(1)+'. Kiểm tra lại ngày.');
+ calendar['w'+w.id]={from,until,term:w.semester??(w.id>=19?2:1),label:w.startDate+' → '+w.endDate};
  board['w'+w.id]={rows:calculateGroupSummaries(data.students,data.weeklyRecords[w.id]||{}).map(({rank,groupId,memberCount,averageScore,totalPenalty,totalBonus})=>({rank,groupId,memberCount,averageScore,totalPenalty,totalBonus}))};
  }
  for(const s of data.students)if(s.groupId>=1&&s.groupId<=6)(groups[s.groupId]??={})[s.id]=s.name;
  return {calendar,groups,board};
 }
-export function TeacherBar({data,dirty,busy,save,exit}:any){
+export function explainSync(e:any){
+ const text=String(e?.message||'');
+ if(text.startsWith('Lịch tuần ')||text.startsWith('Sổ ')||text.startsWith('Có dữ liệu'))return text;
+ if(/permission|denied/i.test(text+' '+e?.code))return 'Firebase từ chối quyền. Kiểm tra Rules và UID giáo viên.';
+ if(!navigator.onLine||/disconnect|network/i.test(text))return 'Mất kết nối. Giữ trang này và kiểm tra mạng.';
+ return 'Kiểm tra dữ liệu lớp và kết nối Firebase. '+(e?.code||'');
+}
+export async function syncBoard(){
+ const raw=(await get(root)).val();
+ if(!raw?.appData||!auth.currentUser)throw Error('Sổ chưa có dữ liệu hoặc phiên đã kết thúc.');
+ const summary=shared(setup(raw.appData));
+ await update(hub(''),summary);
+}
+export function TeacherBar({data,dirty,busy,save,exit,sync,notice}:any){
  const {locks,active}=useWeek(),k='w'+data.currentWeekId,locked=!!locks.v?.[k];
  const status=useLive(desk+'status/'+k);
- const [warn,W]=useState('');
- React.useEffect(()=>{
- if(dirty||busy)return;
- const timer=setTimeout(async()=>{try{await update(hub(''),shared(data));W('')}catch{W('Chưa đồng bộ bảng lớp. Kiểm tra Rules và ngày các tuần.')}},500);
- return ()=>clearTimeout(timer);
- },[data,dirty,busy]);
+ const connected=useLive('.info/connected');
+ function backup(){
+ const url=URL.createObjectURL(new Blob([JSON.stringify(sanitize(data))],{type:'application/json'}));
+ const a=document.createElement('a');a.href=url;a.download='So_9A3_tuan_'+data.currentWeekId+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+ }
  return <div className="flex flex-wrap items-center gap-2 bg-slate-900 text-white text-sm p-3">
- <b>{busy?'Đang lưu…':dirty?'Có thay đổi chưa lưu':'Sổ giáo viên'}</b>
- <button disabled={!dirty||busy} className={btn} onClick={save}>Lưu Firebase</button>
- <span>{warn|| (active?'Học sinh nhập tuần '+active.slice(1):'Chưa có tuần đang học')}</span>
+ <b>{dirty?'Có thay đổi chưa lưu':'Sổ giáo viên • Không có thay đổi cần lưu'}</b>
+ {dirty&&<button disabled={busy} className={btn} onClick={save}>Lưu Firebase</button>}
+ <button disabled={busy} className={btn} onClick={sync}>Đồng bộ lịch và bảng lớp</button>
+ <button className="underline" onClick={backup}>Tải bản sao sổ</button>
+ <span role="status">{connected.v===false?'Đang chờ kết nối Firebase…':notice}</span>
+ <span>{(active?'Học sinh nhập tuần '+active.slice(1):'Chưa có tuần đang học')}</span>
  <button disabled={!locks.path||locks.error} className={btn} onClick={()=>set(hub('locks/'+k),locked?null:true).catch(()=>alert('Kiểm tra quyền Firebase'))}>{locked?'Mở lại':'Khóa'} tuần {data.currentWeekId}</button>
  <button className="ml-auto underline" onClick={exit}>Đăng xuất</button>
- <details className="w-full"><summary className="cursor-pointer">Tuần {data.currentWeekId} • {status.path&&!status.error?ids.filter(g=>status.v?.[g]).length:'–'}/10 đã lưu trực tiếp</summary>
+ <details className="w-full"><summary className="cursor-pointer">Tuần {data.currentWeekId} • {status.path&&!status.error?ids.filter(g=>status.v?.[g]).length:'–'}/10 đã nhập dữ liệu</summary>
  <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-2">{ids.map(g=><span key={g}>{labels[g]} • {status.v?.[g]?'Đã lưu':'Chưa lưu'}</span>)}</div></details></div>
 }
 const canonical=(v:any):any=>v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().filter(k=>v[k]!=null).map(k=>[k,canonical(v[k])])):v;
