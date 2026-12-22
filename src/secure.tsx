@@ -3,7 +3,8 @@ import {initializeApp} from 'firebase/app';
 import {initializeAuth,inMemoryPersistence,signInWithEmailAndPassword,signOut} from 'firebase/auth';
 import {serverTimestamp,update,set,getDatabase,ref,get,onValue,runTransaction,type DatabaseReference} from 'firebase/database';
 import App from './App';
-import {calculateGroupSummaries,CRITERIA_LIST} from './utils/scoring';
+import {Trophy,TableProperties,Clock,SunMoon,BarChart3,MessageSquare,GraduationCap,Calendar} from "lucide-react";
+import {calculateStudentScore,calculateGroupSummaries,CRITERIA_LIST} from './utils/scoring';
 import type {AppState} from './utils/storage';
 import {webKey} from './webKey';
 const fb=initializeApp({apiKey:webKey, projectId:'trang-ec9ce',authDomain:'trang-ec9ce.firebaseapp.com',appId:'1:104747592686:web:f19c1db2c4d8e2a089fcff',databaseURL:'https://trang-ec9ce-default-rtdb.asia-southeast1.firebasedatabase.app'});
@@ -131,7 +132,7 @@ export function Gate(){
  <small>Chỉ sử dụng tài khoản do giáo viên cấp. Phiên đăng nhập kết thúc khi tải lại trang.</small></form></main>
 }
 function Leader({g,sheet}:{g:number,sheet:any}){
- const [items,I]=useState<any>(sheet.base),[query,Q]=useState('');
+ const [grid,G]=useState(()=>window.innerWidth>=900); const [items,I]=useState<any>(sheet.base),[query,Q]=useState('');
  function edit(id:string,key:string,n:number){
  if(!Number.isInteger(n)||n<0||n>999)return;
  const p=base+'weeklyRecords/'+sheet.week+'/'+id+'/';
@@ -139,9 +140,10 @@ function Leader({g,sheet}:{g:number,sheet:any}){
  }
  const group=Object.keys(sheet.roster).filter(id=>sheet.roster[id].toLowerCase().includes(query.toLowerCase()));
  return <main className="p-3"><h2 className="font-bold text-xl mb-2">Nhóm {g} • Tuần {sheet.week}</h2>
- <p className="mb-3">Chọn học sinh, bấm + hoặc − để đổi số lượt. Có thể gõ trực tiếp tổng số lượt của tuần.</p>
+ <button className={btn+' mb-3'} onClick={()=>G(!grid)}>{grid?'Nhập nhanh + / −':'Xem dạng bảng'}</button>
  <input type="search" className={field+' mb-3'} placeholder="Tìm học sinh trong nhóm" value={query} onChange={e=>Q(e.target.value)}/>
- {group.map(id=><details key={id} className="mb-2 border rounded-xl"><summary className="p-4 font-semibold text-blue-900 cursor-pointer">{sheet.roster[id]}</summary>
+ {grid?<div className="overflow-x-auto"><table className="w-full text-center text-sm"><thead className="bg-slate-100"><tr><th className="sticky left-0 bg-slate-100 min-w-40 text-left p-3">Họ tên học sinh</th><th>Điểm</th>{CRITERIA_LIST.map(c=><th key={c.key} className={'min-w-20 p-2 '+(c.isBonus?'text-emerald-700':'text-rose-700')}>{c.name}<br/>{c.points>0?'+':''}{c.points}</th>)}</tr></thead>
+ <tbody>{group.map(id=><tr className="border-t" key={id}><th className="sticky left-0 bg-white text-left p-3">{sheet.roster[id]}</th><td className="bg-blue-50 font-bold p-2">{calculateStudentScore({id} as any,items[id]).finalScore}</td>{CRITERIA_LIST.map(c=><td key={c.key}><input className="w-14 py-2 text-center rounded-md border focus:bg-blue-50" aria-label={sheet.roster[id]+' '+c.name} type="number" min={0} max={999} value={items[id][c.key]} onFocus={e=>e.target.select()} onChange={e=>edit(id,c.key,Number(e.target.value))}/></td>)}</tr>)}</tbody></table></div>:group.map(id=><details key={id} className="mb-2 border rounded-xl"><summary className="p-4 font-semibold text-blue-900 cursor-pointer">{sheet.roster[id]}</summary>
  {CRITERIA_LIST.map(c=>{const v=items[id][c.key];const step='rounded-lg text-xl font-bold bg-blue-100 text-blue-900 w-10 h-10 disabled:opacity-40';return <div key={c.key} className="flex items-center justify-between gap-1 p-2 border-t">
  <span>{c.name}</span><div className="flex gap-1 items-center">
  <button className={step} disabled={v<=0} aria-label={'Giảm '+c.name} onClick={()=>edit(id,c.key,v-1)}>−</button>
@@ -167,10 +169,35 @@ function useWeek(){
  const active=Object.keys(cal.v||{}).find(k=>cal.v[k].from<=now&&now<cal.v[k].until);
  return {cal,locks,active};
 }
+function ClassLedger({group,week}:any){
+ const roster=useLive(desk+'groups/'+group);
+ const [rows,R]=useState<any>({}),[err,E]=useState(false);
+ React.useEffect(()=>{
+ if(!roster.v)return;
+ const stops=Object.keys(roster.v).flatMap(id=>CRITERIA_LIST.map(c=>onValue(ref(db,base+'weeklyRecords/'+week+'/'+id+'/'+c.key),snap=>{
+ const n=snap.val()??0;
+ R((prev:any)=>({...prev,[id]:{...prev[id],[c.key]:n}}))
+ },()=>E(true))));
+ return ()=>stops.forEach(stop=>stop())
+ },[roster.v,week]);
+ if(err||roster.error)return <p className="p-4">Chưa đọc được nhóm này. Giáo viên kiểm tra quyền xem 6 nhóm trong Rules.</p>
+ if(!roster.v)return <p className="p-4">{roster.path?'Chưa có danh sách.':'Đang tải…'}</p>
+ return <div className="overflow-x-auto bg-white rounded-xl border"><table className="text-sm w-full text-center"><thead className="bg-slate-100"><tr>
+ <th className="sticky left-0 bg-slate-100 min-w-40 p-3 text-left">Họ tên học sinh</th><th className="p-2">Điểm</th>
+ {CRITERIA_LIST.map(c=><th key={c.key} className={'p-2 min-w-20 '+(c.isBonus?'text-emerald-700':'text-rose-700')}>{c.name}<br/>{c.points>0?'+':''}{c.points}</th>)}</tr></thead>
+ <tbody>{Object.keys(roster.v).map(id=>{
+ const row=rows[id]||{},ok=CRITERIA_LIST.every(c=>row[c.key]!=null);
+ return <tr className="border-t" key={id}><th className="sticky left-0 bg-white p-3 text-left">{roster.v[id]}</th>
+ <td className="bg-blue-50 text-blue-900 font-bold">{ok?calculateStudentScore({id} as any,row).finalScore:'…'}</td>
+ {CRITERIA_LIST.map(c=><td key={c.key} className={!row[c.key]?'text-slate-400':c.isBonus?'text-green-700':'text-red-700'}>{row[c.key]??'…'}</td>)}</tr>})}</tbody></table></div>
+}
+function Summary6({table}:any){
+ return <div className="overflow-x-auto rounded-xl bg-white"><table className="text-center w-full min-w-[530px]"><thead className="bg-blue-900 text-white"><tr>{['Hạng','Nhóm','Sĩ số','Điểm cộng','Điểm trừ','Điểm TB'].map(v=><th className="p-3" key={v}>{v}</th>)}</tr></thead><tbody>{table.map((x:any)=><tr key={x.groupId} className="border-b"><td className="p-4">{x.rank}</td><th>Nhóm {x.groupId}</th><td>{x.memberCount}</td><td className="text-green-700">+{x.totalBonus}</td><td className="text-red-700">−{x.totalPenalty}</td><th>{x.averageScore}</th></tr>)}</tbody></table></div>
+}
 function StudentWeek({g}:{g:number}){
  const {cal,locks,active}=useWeek();
  const roster=useLive(g<=6?desk+'groups/'+g:desk+'calendar');
- const [chosen,C]=useState(''),[tab,T]=useState('input');const auto=useAuto();
+ const [chosen,C]=useState(''),[tab,T]=useState(g<=6?'input':'remark');const auto=useAuto();
  const k=chosen||active||'',week=k.slice(1);
  const board=useLive(desk+'board/'+(k||'w0'));
  const status=useLive(desk+'status/'+(k||'w0')+'/'+g);
@@ -178,16 +205,24 @@ function StudentWeek({g}:{g:number}){
  const msg=[cal,locks,roster].some(x=>x.error)?'Chưa có quyền. Kiểm tra Rules và tài khoản.':
  ![cal,locks,roster].every(x=>x.path)?'Đang tải…':!cal.v?'Giáo viên cần đồng bộ lịch lần đầu.':!k?'Ngoài lịch học. Chọn tuần để xem thi đua.':'';
  const table:any[]=Object.values(board.v?.rows||{}).sort((a:any,b:any)=>a.rank-b.rank);
+ const [view,V]=useState(g);
+ const tabs:any[]=[['home','Trang chủ thi đua 6 nhóm',Trophy],['input','Sổ nề nếp tuần',TableProperties],['morning','15p đầu giờ',Clock],['afternoon','Học trái buổi',SunMoon],['reports','Thống kê & Báo cáo',BarChart3]];
+ if(g>6)tabs.push(['remark','Nhận xét tuần',MessageSquare]);
+ const rows=board.v?.[tab]||[];
+ const mine=g<=6?view===g:tab==='remark';
  return <div className="min-h-screen bg-slate-100 text-slate-900">
- <header className="bg-blue-900 text-white p-5"><div className="max-w-5xl mx-auto">
- <button className="float-right underline" onClick={()=>{if(auto.leave())void logout()}}>Đăng xuất</button>
- <p>TH & THCS Phước Hưng • {labels[g]}</p><h1 className="font-bold text-2xl my-3">Quản lý nề nếp lớp 9A3</h1>
- <select className="text-slate-900 bg-white rounded-lg p-2" value={chosen} onChange={e=>{if(auto.leave()){C(e.target.value);T('input')}}}><option value="">Theo lịch {active?'• Tuần '+active.slice(1):''}</option>
+ <header className="text-white text-sm shadow-md">
+ <div className="bg-slate-950 px-5 py-2 flex items-center gap-3"><b className="text-emerald-300">● Lớp 9A3 · THCS</b><span className="ml-auto">{labels[g]}</span><button className="text-rose-300 font-bold" onClick={()=>{if(auto.leave())void logout()}}>Đăng xuất</button></div>
+ <div className="bg-blue-900 px-5 py-2 flex flex-wrap items-center gap-3"><Calendar size={16}/> Tuần
+ <select aria-label="Tuần" className="text-slate-900 bg-white rounded-lg p-1" value={chosen} onChange={e=>{if(auto.leave())C(e.target.value)}}><option value="">Theo lịch {active?'• Tuần '+active.slice(1):''}</option>
  {Object.keys(cal.v||{}).sort((a,b)=>+a.slice(1)- +b.slice(1)).map(x=><option key={x} value={x}>Tuần {x.slice(1)} • HK {cal.v[x].term}</option>)}</select>
- <nav className="flex flex-wrap gap-2 mt-4">{[['home','Trang chủ thi đua 6 nhóm'],['input',g<=6?'Sổ nề nếp tuần':'Nhận xét tuần']].map(([v,title])=><button key={v} onClick={()=>T(v)} className={tab===v?'bg-white rounded-lg text-blue-900 p-2 font-bold':btn}>{title}</button>)}</nav></div></header>
- <section className="max-w-5xl mx-auto p-4">
- <div className="rounded-xl bg-white p-4 mb-4 font-semibold">{msg||('Tuần '+week+' • '+cal.v[k]?.label+' • '+(locked?'Chỉ xem':'Đang mở nhập'))}</div>
- {auto.busy()||(!msg&&!locked)?auto.bar:null}
+ <span>{cal.v?.[k]?.label}</span><b className="ml-auto text-amber-200">2026 – 2027 • HK {cal.v?.[k]?.term||'–'}</b></div>
+ <div className="bg-blue-600 flex items-center flex-wrap px-5 py-4 gap-3"><div className="bg-red-600 rounded-xl ring-2 ring-amber-300 p-2"><GraduationCap size={26}/></div><div><h1 className="text-xl font-bold">QUẢN LÝ NỀ NẾP LỚP 9A3</h1><p>Trường TH và THCS Phước Hưng</p></div>
+ <button className="ml-auto bg-white text-blue-800 font-bold rounded-lg px-4 py-2" onClick={()=>T('home')}>Trang chủ</button></div>
+ <nav className="flex gap-2 flex-wrap bg-blue-800 p-2 px-4">{tabs.map(([v,title,Icon])=><button key={v} onClick={()=>T(v)} className={'flex items-center gap-2 font-semibold rounded-lg px-3 py-2 '+(tab===v?'bg-white text-blue-800':'hover:bg-blue-700')}><Icon size={16}/>{title}</button>)}</nav></header>
+ <section className="max-w-screen-2xl mx-auto p-3 md:p-5">
+ <div className="rounded-xl bg-white p-3 mb-3 font-semibold">{msg||('Tuần '+week+' • '+labels[g]+' • '+(locked||!mine||!['input','remark'].includes(tab)?'Chỉ xem':'Được chỉnh sửa'))}</div>
+ {auto.busy()||(!msg&&!locked&&mine&&['input','remark'].includes(tab))?auto.bar:null}
  {!msg&&<><div hidden={tab!=='home'}>
  <h2 className="text-xl font-bold mb-3">Bảng thi đua tuần {week}</h2>
  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{table.map(x=><article key={x.groupId} className="bg-white rounded-2xl p-5 border border-blue-100">
@@ -195,8 +230,13 @@ function StudentWeek({g}:{g:number}){
  <p className="text-blue-800 text-3xl my-3 font-bold">{x.averageScore} <small className="text-sm">điểm TB</small></p>
  <span>{x.memberCount} thành viên • +{x.totalBonus} / −{x.totalPenalty} điểm</span></article>)}</div>
  <p className="my-4">{table.length?'Bảng tổng hợp đồng bộ khi sổ giáo viên mở.':'Chưa có bảng tổng hợp tuần này.'}</p>
- <button className={btn} onClick={()=>T('input')}>{locked?'Xem':'Nhập'} • {labels[g]}</button></div>
- <div hidden={tab!=='input'}>{k?<Editor key={k+JSON.stringify(roster.v)} g={g} push={auto.push} week={week} roster={roster.v} locked={locked}/>:null}</div></>}
+ <button className={btn} onClick={()=>{T(g<=6?'input':'remark');V(g)}}>{locked?'Xem':'Nhập'} • {labels[g]}</button></div>
+ {tab==='input'&&g<=6&&<><div className="flex flex-wrap gap-2 mb-3">{[1,2,3,4,5,6].map(i=><button className={view===i?btn:'bg-white text-blue-900 border rounded-lg px-3 py-2'} key={i} onClick={()=>V(i)}>Nhóm {i}{i===g?' · Của tôi':''}</button>)}</div>
+ {(!mine||locked)&&<ClassLedger key={k+':'+view} week={week} group={view}/>}</>}
+ {((tab==='input'&&g>6)||tab==='reports')&&<><h2 className="font-bold text-lg mb-3">Tổng hợp thi đua tuần {week}</h2><Summary6 table={table}/><p className="mt-3">Bảng tổng hợp cập nhật khi sổ giáo viên đồng bộ.</p></>}
+ {['morning','afternoon'].includes(tab)&&<section className="rounded-xl bg-white p-4"><h2 className="text-lg font-bold mb-3">{tab==='morning'?'15 phút đầu giờ':'Học trái buổi'} • Tuần {week}</h2>
+ {rows.length?rows.map((x:any)=><div key={x.date+x.group} className="flex justify-between gap-3 py-3 border-t"><span>{x.date}</span><b>Nhóm {x.group}</b><span>{x.count} lượt ghi nhận</span></div>):<p>Chưa có ghi nhận được đồng bộ trong tuần này.</p>}</section>}
+ <div hidden={g<=6?tab!=='input'||!mine||locked:tab!=='remark'}>{k?<Editor key={k+JSON.stringify(roster.v)} g={g} push={auto.push} week={week} roster={roster.v} locked={locked}/>:null}</div></>}
  </section></div>
 }
 function Editor({g,week,roster,locked,push}:any){
@@ -230,7 +270,15 @@ function shared(data:AppState){
  const overlap=Object.keys(calendar).find(k=>from<calendar[k].until&&until>calendar[k].from);
  if(overlap)throw Error('Lịch tuần '+w.id+' trùng tuần '+overlap.slice(1)+'. Kiểm tra lại ngày.');
  calendar['w'+w.id]={from,until,term:w.semester??(w.id>=19?2:1),label:w.startDate+' → '+w.endDate};
- board['w'+w.id]={rows:calculateGroupSummaries(data.students,data.weeklyRecords[w.id]||{}).map(({rank,groupId,memberCount,averageScore,totalPenalty,totalBonus})=>({rank,groupId,memberCount,averageScore,totalPenalty,totalBonus}))};
+ const totals=(list:any[])=>{
+ const counts:any={};
+ for(const r of Object.values(list||{})){
+ if(!r||r.weekId!==w.id||!/^\d{4}-\d{2}-\d{2}$/.test(String(r.date))||![1,2,3,4,5,6].includes(r.groupId))continue;
+ const item=counts[r.date+'-'+r.groupId]??={date:r.date,group:r.groupId,count:0};item.count++;
+ }
+ return Object.values(counts);
+ };
+ board['w'+w.id]={morning:totals(data.morningDutyRecords),afternoon:totals(data.afternoonRecords),rows:calculateGroupSummaries(data.students,data.weeklyRecords[w.id]||{}).map(({rank,groupId,memberCount,averageScore,totalPenalty,totalBonus})=>({rank,groupId,memberCount,averageScore,totalPenalty,totalBonus}))};
  }
  for(const s of data.students)if(s.groupId>=1&&s.groupId<=6)(groups[s.groupId]??={})[s.id]=s.name;
  return {calendar,groups,board};
